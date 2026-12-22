@@ -1,139 +1,54 @@
-# Deploy Reverse Geocode API on .NET 10
+# Instalação e operação da edição Local
 
-This guide covers the existing service with Google and Microsoft sign-in,
-HTTP Basic API access and SQLite. See the [API reference](README.md) for
-requests and responses.
+## Preparação
 
-The [Cloud 1.0.9 checkpoint](RELEASE_NOTES.md) is identified by the Git tag
-`v1.0.9`. Creating or fetching this tag does not deploy the application.
-The Azure workflow requires a separate manual run.
+O destino é Windows Server x64, IIS e [ASP.NET Core Hosting Bundle .NET 10](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/iis/in-process-hosting?view=aspnetcore-10.0). Instalar o IIS antes do Hosting Bundle e reiniciar os serviços segundo o procedimento de manutenção do ambiente. Manter o runtime atualizado. A publicação depende do runtime instalado. O destino dispensa SDK, NuGet e acesso à Internet para operar a API.
 
-## 1. Prepare the host
+1. Obter o ZIP e o respetivo SHA-256 por um canal autorizado. Comparar `Get-FileHash -Algorithm SHA256 -LiteralPath $zip` com o valor confirmado na origem. O checksum verifica integridade, sem autenticar o autor.
+2. Extrair para uma pasta nova e exclusiva da versão. Conservar código, `web.config`, `Data` e bibliotecas juntos. Não sobrepor uma instalação anterior.
+3. Criar uma application pool dedicada, x64, com **No Managed Code** e um único processo. Conceder apenas leitura e execução na aplicação e leitura nos dados. Usar uma pasta externa exclusiva para logs com permissão de escrita, rotação e remoção. Separar a configuração da aplicação e dos logs.
+4. Criar um site IIS com essa pool e a pasta extraída, alojamento *in-process*, apenas binding HTTPS e certificado válido e de confiança. Exigir SSL. Desativar a listagem de diretórios e a autenticação Basic e Windows do IIS. Ativar Anonymous no IIS para entregar o cabeçalho à aplicação, que exige Basic em todas as rotas.
+5. Restringir a firewall e definir a lista de redes autorizadas na aplicação. Utilizar ligação direta ao IIS. Evitar proxies que ocultem o endereço do cliente. Manter o registo de cabeçalhos, query strings, utilizadores e rastreio de pedidos desativado também no servidor Web.
 
-- Build with the .NET 10 SDK. Install the latest serviced ASP.NET Core 10
-  runtime on the host. For IIS, install the .NET 10 Hosting Bundle.
-- For Azure App Service, verify the runtime stack supports .NET 10 before
-  switching traffic. The repository workflow builds a framework-dependent app.
-- Configure a public HTTPS origin and a valid certificate. For IIS, use a
-  dedicated application pool with No Managed Code, Integrated mode and
-  anonymous access to the application. ASP.NET Core handles authentication.
-- Behind a reverse proxy, verify that the application sees the original HTTPS
-  scheme, client address and path base. The pipeline processes forwarded
-  addresses and protocols from trusted proxies. Check callback URLs and IP
-  rate limits through the real proxy.
-- Set `ASPNETCORE_ENVIRONMENT=Production` on the deployed host. Swagger and
-  the developer exception page are enabled only in Development.
+## Configuração da identidade e do serviço
 
-## Authentication
+Copiar `local.example.json` para uma pasta protegida fora da raiz Web. Conceder leitura à identidade da pool e reservar escrita para administração. Definir `LOCAL_CONFIG_FILE` na pool com o caminho absoluto do ficheiro. O exemplo distribuído está vazio e não é carregado automaticamente.
 
-Register the following callbacks with the respective identity providers.
-Use the externally visible HTTPS origin and include any application path base.
+Em alternativa, usar variáveis de ambiente da pool. Cada variável definida prevalece sobre o campo correspondente no ficheiro. Preencher o grupo JSON `Local` com os mesmos nomes sem o prefixo `Local__`. Aplicar alterações com paragem e arranque da pool. Nunca colocar segredos em `web.config`, no repositório, em argumentos ou no ZIP.
 
-| Provider | Callback | Environment variables |
-| --- | --- | --- |
-| Google | `/signin-google` | `Authentication__Google__ClientId`, `Authentication__Google__ClientSecret` |
-| Microsoft | `/signin-microsoft` | `Authentication__Microsoft__ClientId`, `Authentication__Microsoft__ClientSecret` |
+| Variável | Regra |
+| --- | --- |
+| `Local__Email` | Endereço técnico obrigatório, sem espaços, até 254 caracteres. Comparação sem distinção entre maiúsculas e minúsculas |
+| `Local__Token` | Obrigatório, 32 a 256 caracteres ASCII visíveis sem espaços. Usar um segredo aleatório gerado fora da API, com pelo menos 32 bytes de entropia antes da codificação. Comparação exata |
+| `Local__LogDirectory` | Caminho absoluto obrigatório de uma pasta protegida fora da aplicação |
+| `Local__AllowedNetworks` | Prefixos IPv4 ou IPv6 em CIDR separados por vírgulas. Vazio permite apenas loopback. Uma lista substitui esse valor por omissão. O prefixo `/0` é recusado |
+| `Local__RequestsPerMinute` | De 1 a 100 000 por endereço e por processo, por omissão 300. Janela fixa de um minuto, sem fila, incluindo erros de autenticação e sondas |
+| `Local__ActiveDataset` | Por omissão `CAOP2025`. Usar `CAOP` e quatro dígitos, com sufixo alfanumérico opcional após hífen |
 
-All four values are required at startup. `Authentication__Microsoft__TenantId`
-defaults to `common`. Select the tenant that matches the app registration.
-For local development the HTTPS profile uses `https://localhost:7099`.
-The application handles the subsequent portal redirect at `/auth/callback`.
+A aplicação recusa arrancar com identidade ausente ou inválida. Para rotação, suspender os pedidos, substituir o segredo na configuração protegida e no consumidor autorizado, reiniciar e confirmar que o valor anterior recebe 401. Não há sessões, emissão de tokens ou período de sobreposição.
 
-Use host settings or a secret store. Keep real credentials out of tracked
-files and deployment archives. `appsettings.Development.json` is ignored by
-Git and excluded from build and publish output.
+## Arranque e aceitação
 
-## 2. Preserve operational data
+Na pasta extraída, executar `.\ReverseGeocodeApi.Local.exe --validate-dataset`. O comando de validação não inicia HTTP nem exige credenciais de serviço. Lê apenas a seleção de edição da configuração disponível nesse processo. Uma consola de administração não herda automaticamente as variáveis da pool. Confirmar o identificador, a contagem e código de saída zero.
 
-| Path | Access | Contents |
-| --- | --- | --- |
-| `Data/CAOP2025/` | Read | `freguesias.tsv.gz` and `metadata.json` |
-| `wwwroot/` | Read | Portal pages, scripts, styles and icons |
-| `Logs/` | Read and write | Serilog daily files with a default limit of 30 files |
-| `App_Data/` or `HOME/data/` | Read and write | `clienttokens.db`, SQLite sidecar files and `keys/` |
+Iniciar o site. A primeira chamada pode desencadear o arranque da pool. Utilizar um cliente HTTPS com validação normal do certificado e credenciais obtidas por canal protegido.
 
-When the process has a non-empty `HOME` environment variable, the application
-uses the `data` subdirectory there. Otherwise it uses `App_Data` under the
-content root. Check the actual service identity and effective path.
+| Sonda autenticada | Interpretação |
+| --- | --- |
+| `GET /health` | HTTP 200 enquanto o processo responde, incluindo durante a carga ou falha da CAOP |
+| `GET /health/ready` | HTTP 200 apenas com o índice pronto. HTTP 503 durante a carga ou após uma falha |
 
-Back up the SQLite database consistently, including any pending WAL changes.
-Keep the Data Protection key ring with the backup and restrict access to both.
-The key ring is required to recover existing protected tokens and cookies.
-Preserve the application name `ReverseGeocodeApi` and the key directory when
-moving hosts. Use a separate data directory for staging.
+Ambas devolvem `status` (`loading`, `ready` ou `failed`), `live`, `ready`, `loaded`, `version`, `timeUtc`, `dataset`, `records`, `datasetCreatedAtUtc` e `referenceDate`. Até à ativação, a edição e as datas são nulas, a contagem é zero e as rotas de dados devolvem 503. Monitorizar a prontidão com intervalo compatível com o limite de pedidos.
 
-Logs may include email addresses, coordinates and resolved locations. Limit
-access and apply the organization's retention policy. Earlier builds could
-include token values in per-client rate-limit warnings. Review access to
-historical logs and revoke affected tokens if exposure is confirmed.
+Confirmar `CAOP2025`, 3 049 registos e `2025-12-31`. Repetir os [três pedidos de referência](README.md) e comparar o código `060225` e os cabeçalhos da edição. Confirmar 401 sem Basic e rejeição de origens fora da lista. Repetir com saída para a Internet bloqueada no ambiente de aceitação.
 
-## 3. Build and package
+Os logs JSON são locais, em ficheiros `api-*.log`, com rotação diária ou aos 16 MiB e retenção máxima de 14 ficheiros. Verificar espaço livre, criação e permissões. Os eventos incluem operação, estado HTTP, contagem carregada ou classe da falha. Não ativar recolha de cabeçalhos ou corpo. Se a carga falhar, verificar permissões e integridade e repetir a validação antes de reiniciar.
 
-Run these commands from the solution root in a clean checkout.
+## Atualizar a aplicação ou a CAOP
 
-```sh
-dotnet restore ReverseGeocodeApi.sln
-dotnet build ReverseGeocodeApi.sln -c Release --no-restore
-dotnet test ReverseGeocodeApi.sln -c Release --no-build
-dotnet list ReverseGeocodeApi.sln package --vulnerable --include-transitive --no-restore
-dotnet list ReverseGeocodeApi.sln package --deprecated --include-transitive --no-restore
-dotnet publish ReverseGeocodeApi.csproj -c Release --no-build -o ./publish
-```
-
-Use a fresh output directory for each release. Confirm the application
-binaries, `appsettings.json`, CAOP files and portal assets are present.
-Keep development settings, tests, operational data, logs and previous build
-directories outside the package.
-
-### IIS and Kestrel
-
-For IIS, deploy the folder as an ASP.NET Core application and retain the
-generated `web.config`. For Kestrel, configure an HTTPS endpoint or a trusted
-TLS-terminating proxy, set the working directory to the deployment folder and
-start `dotnet ReverseGeocodeApi.dll` under the service identity.
-
-### Azure App Service
-
-The [GitHub Actions workflow](.github/workflows/reversegeocodeapi.yml) runs
-manually via `workflow_dispatch`. It restores, builds, tests, packages the
-web project and deploys to the configured Azure Web App using a repository
-secret. Confirm the selected ref, destination, credentials, runtime stack
-and persistent storage before starting the workflow. The deploy job follows
-a successful build.
-
-## 4. Verify the deployment
-
-- [ ] `GET /health` returns 200. Before the first data query, `starting` and
-      zero records are expected. The first lookup loads the CAOP index into
-      memory and takes longer than subsequent requests.
-- [ ] Anonymous `GET /` and `GET /tokens.html` redirect to the login page.
-      `GET /login.html` and `GET /legal.html` render with their assets.
-- [ ] Both providers complete sign-in and redirect to the credentials page.
-      Retrieve or issue a token for a test user. Confirm sign-out works.
-- [ ] With an authenticated session, `GET /auth/antiforgery-token` succeeds.
-      Requests to `POST /auth/client-token` and `POST /logout` without a
-      valid `X-CSRF-TOKEN` return 400.
-- [ ] Missing, invalid and revoked Basic credentials return 401.
-- [ ] Authenticated `GET /api/v1/datasets` names the approved edition.
-      After loading, verify `GET /health` reports `loaded: true` and the
-      expected count, 3,049 for the included CAOP 2025 export.
-- [ ] `GET /api/v1/reverse-geocode?lat=40.3479&lon=-8.5941` with valid
-      credentials returns `060225` for Cantanhede on CAOP 2025. Missing or
-      out-of-range values return 400. An uncovered point returns 404.
-- [ ] Check the logs for skipped rows, configuration errors or failed writes.
-      Verify that Swagger is unavailable in Production.
-- [ ] In a controlled test, confirm 429 and `Retry-After: 60` when a fixed
-      one-minute window exceeds 300 requests per IP or 100 per client.
-      Check that no API token appears in rate-limit warnings.
-
-## 5. Roll back
-
-Retain the previous application, runtime requirements, configuration and
-approved CAOP edition. If validation fails, stop new traffic, restore the
-previous release and its configuration, and verify storage paths before
-restarting. Restore the database and matching keys only when necessary,
-accounting for tokens issued or revoked since the backup. Repeat the checks
-above before returning traffic.
-
-Contact [Iteração](mailto:info@iteracao.pt) with the failing route, status,
-timestamp and trace ID. Omit credentials and personal data.
+1. Manter a versão anterior, a sua configuração protegida e a pasta de dados intactas. Para atualizar o programa, preparar a nova versão noutra pasta. Para mudar só a CAOP, criar uma nova pasta `Data/<edição>` com nome distinto. Nunca editar a edição ativa.
+2. Confirmar a proveniência e o checksum por canal independente. Usar o `metadata.json` fornecido como modelo. O identificador deve coincidir com a pasta. Registar `referenceDate`, `createdAtUtc` em UTC, `srs.targetEpsg` 4326 e `coordinateOrder` (`LatLon` na edição incluída ou `LonLat`). Os valores `counts.featuresSeen` e `counts.rowsWritten` têm de coincidir, sem geometrias descartadas. `output.sha256` identifica os bytes comprimidos de `output.tsvGz`.
+3. O ficheiro `freguesias.tsv.gz` contém texto UTF-8 com sete colunas separadas por tabulações, por esta ordem — `DICOFRE`, `FREGUESIA`, `CONCELHO`, `DISTRITO`, `AREA_HA`, `DESCRICAO`, `WKT_4326`. Manter a ordem oficial das linhas e geometrias completas.
+4. Numa sessão de validação separada, definir `Local__ActiveDataset` apenas para o processo com o identificador candidato e executar o validador na pasta da aplicação candidata. Conferir a data, a contagem, códigos e pontos conhecidos com a fonte oficial. Perante qualquer falha, cancelar sem alterar a pool.
+5. Suspender tráfego, drenar pedidos e parar a pool. Selecionar a pasta de aplicação e a edição validadas na configuração protegida. Iniciar a pool, confirmar prontidão e repetir os testes dos três contratos. Reabrir tráfego apenas após confirmação. Evitar reciclagem sobreposta, incluindo entre réplicas.
+6. Para recuperar, manter o tráfego suspenso, parar a pool, repor a pasta e a configuração anteriores, reiniciar e verificar prontidão, versão, data e resultados de referência antes de reabrir. Nunca misturar ficheiros entre versões.

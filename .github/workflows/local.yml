@@ -1,0 +1,50 @@
+name: Local edition
+
+on:
+  push:
+    branches: [feature/local-deployment]
+    tags: ['local-v*']
+  pull_request:
+    branches: [feature/local-deployment]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build, test and audit
+        shell: pwsh
+        run: ./scripts/ci.ps1
+
+  package:
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: ci
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Package and verify Windows x64
+        id: package
+        shell: pwsh
+        run: ./scripts/package.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: |
+            artifacts/${{ steps.package.outputs.name }}.zip
+            artifacts/${{ steps.package.outputs.name }}.zip.sha256
+          if-no-files-found: error
+          compression-level: 0

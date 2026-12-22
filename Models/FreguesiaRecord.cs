@@ -1,20 +1,10 @@
-﻿namespace ReverseGeocodeApi.Models;
-
 using NetTopologySuite.Geometries;
 
-public class FreguesiaRecord
-{
-    public string Dicofre { get; set; } = "";
-    public string Freguesia { get; set; } = "";
-    public string Concelho { get; set; } = "";
-    public string Distrito { get; set; } = "";
-    public double AreaHa { get; set; }
-    public string Descricao { get; set; } = "";
+namespace ReverseGeocodeApi.Models;
 
-    public Geometry Geometry { get; set; } = default!;
+public sealed record Parish(string Dicofre, string Freguesia, string Concelho, string Distrito);
 
-    /// <summary>
-    /// Cached bounding box (envelope) for quick pre-filtering.
-    /// </summary>
-    public Envelope Envelope { get; set; } = default!;
-}
+internal sealed record FreguesiaRecord(
+    int Sequence, Parish Parish, double AreaHa, string Descricao, Geometry Geometry);
+
+public sealed record ParishList(string Dataset, int Count, IReadOnlyList<Parish> Items);

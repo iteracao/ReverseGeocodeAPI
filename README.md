@@ -1,47 +1,20 @@
-# Reverse Geocode API for mainland Portugal
+# ReverseGeocodeAPI Local 1.0.0
 
-![.NET](https://img.shields.io/badge/.NET-10.0-purple)
-![Dataset](https://img.shields.io/badge/Data-CAOP%202025-green)
-![License](https://img.shields.io/badge/License-MIT-green)
+API para Windows x64 e .NET 10. Resolve coordenadas, lista freguesias e fornece limites administrativos de Portugal continental. Os três pedidos usam a mesma edição da [CAOP](https://www.dgterritorio.gov.pt/atividades/cartografia/cartografia-tematica/caop?language=pt). O pacote inclui a CAOP 2025 com 3 049 freguesias e data de referência de 31 de dezembro de 2025.
 
-Resolve GPS coordinates to a parish (*freguesia*), municipality (*concelho*),
-district (*distrito*) and INE/DICOFRE code. The bundled CAOP 2025 dataset
-covers 3,049 parishes in mainland Portugal. Madeira and the Azores are outside
-its coverage.
+A edição Local deriva da baseline Cloud `v1.0.9` e tem versionamento independente. A aplicação funciona sem acesso à Internet, base de dados ou serviços externos. Para instalar, configurar a identidade técnica e verificar o arranque, consultar [Instalação e operação](DEPLOYMENT.md).
 
-[Cloud release 1.0.9](RELEASE_NOTES.md) · [Developer portal](https://reversegeocodeapi-hsadd5g3bjabbmft.westeurope-01.azurewebsites.net/) · [Deployment guide](DEPLOYMENT.md) · [Architecture and maintenance](AI_CONTEXT.md)
+## Acesso
 
-## Make a request
+Todos os pedidos, incluindo os de monitorização, exigem HTTPS, rede autorizada e [HTTP Basic](https://www.rfc-editor.org/rfc/rfc7617). O cliente envia `Authorization: Basic base64(email:token)` com o par codificado em UTF-8. Obter ambos os valores de armazenamento protegido. Base64 é reversível. Nunca colocar credenciais na URL, nos logs ou em ficheiros de exemplos.
 
-1. Open the portal over HTTPS and sign in with Google or Microsoft.
-2. On the credentials page, generate or retrieve the active GUID for your email.
-3. Use your email as the HTTP Basic username. Paste the GUID at the password prompt.
+## Contratos
 
-```bash
-curl --user 'you@example.com' 'https://reversegeocodeapi-hsadd5g3bjabbmft.westeurope-01.azurewebsites.net/api/v1/reverse-geocode?lat=40.3479&lon=-8.5941'
-```
+As três rotas de dados devolvem `X-CAOP-Dataset` e `X-CAOP-Reference-Date` quando a edição está pronta e o pedido foi autorizado. A data de referência cartográfica distingue-se do instante de criação do ficheiro. Tratar os códigos sempre como texto, incluindo `060225` e `0302FA`. Conservar os nomes completos e a acentuação.
 
-Clients send `Authorization: Basic base64(email:token)` using UTF-8. Keep
-the token and encoded header out of source control, URLs, logs and support
-messages. The browser session grants access to the portal. API calls require
-the Basic header even when signed in.
+### GET /api/v1/reverse-geocode
 
-## API reference
-
-| GET route | Access | Result |
-| --- | --- | --- |
-| `/api/v1/reverse-geocode?lat=40.3479&lon=-8.5941` | Basic | First matching parish in the active dataset |
-| `/api/v1/datasets` | Basic | `active`, `activeCreatedAtUtc` and `available` dataset folders |
-| `/health` | Public | Application status and in-memory dataset state |
-
-### Coordinate lookup
-
-Send both parameters in decimal degrees with a decimal point. Latitude
-ranges from −90 to 90 and longitude from −180 to 180. Values must be finite.
-A point on a shared boundary may be covered by multiple polygons. The first
-matching row in the dataset wins.
-
-Example response from the bundled dataset
+Usar `?lat=40.3479&lon=-8.5941`. Latitude entre −90 e 90 e longitude entre −180 e 180 em graus decimais WGS 84, com ponto decimal. Um ponto na fronteira pertence à primeira freguesia que o cobre pela ordem do ficheiro.
 
 ```json
 {
@@ -56,71 +29,49 @@ Example response from the bundled dataset
 }
 ```
 
-Keep `dicofre` as a string. Codes may start with zero or contain letters,
-such as `0302FA`. Allow full official names, which can exceed 50 characters.
-`areaHa` is the area in hectares. `datasetCreatedAtUtc` describes when the
-export was built and can be null when metadata is missing.
+### GET /api/v1/parishes
 
-### Dataset discovery and health
+Devolve um objeto JSON com `dataset` (texto), `count` (inteiro) e `items` (array completo sem paginação). Cada item contém exatamente estes quatro campos de texto. O exemplo representa um único elemento de `items`.
 
 ```json
 {
-  "active": "CAOP2025",
-  "activeCreatedAtUtc": "2026-03-05T14:27:35.1782843Z",
-  "available": ["CAOP2025"]
+  "dicofre": "060225",
+  "freguesia": "Cantanhede",
+  "concelho": "Cantanhede",
+  "distrito": "Coimbra"
 }
 ```
 
-The first dataset query or coordinate lookup within the mainland precheck
-loads the spatial index. `GET /health` returns HTTP 200 without loading it.
-Expect `status: starting`, `loaded: false` and `records: 0` before the first
-load. After a successful load, check `status: ok`, `loaded: true`, `dataset`
-and `records` against the approved export. The response also includes
-`datasetCreatedAtUtc` and `timeUtc`.
+### GET /api/v1/parishes/{dicofre}/geometry
 
-### Errors and request limits
+Exemplo real em `/api/v1/parishes/060225/geometry`. O código tem quatro algarismos seguidos de dois algarismos ou letras maiúsculas ASCII. A resposta é uma [Feature GeoJSON](https://www.rfc-editor.org/rfc/rfc7946) com tipo de conteúdo `application/geo+json`.
 
-Application errors use `application/problem+json` with `type`, `title`,
-`status`, `detail`, `instance`, `traceId`, `category` and `code`. Use the
-machine-readable code and trace ID for support. Framework binding errors
-can return standard validation details instead.
+| Campo | Conteúdo |
+| --- | --- |
+| `type`, `id` | `Feature` e o código DICOFRE como texto |
+| `properties` | Os quatro campos administrativos, `dataset` e `referenceDate` em formato `AAAA-MM-DD` |
+| `geometry.type` | `Polygon` ou `MultiPolygon` |
+| `geometry.coordinates` | Cada posição é `[longitude, latitude]` em graus WGS 84, com dados de origem em EPSG 4326 |
 
-| HTTP | Example codes | Client action |
-| --- | --- | --- |
-| 400 | `missing_lat`, `missing_lon`, `invalid_lat_range`, `invalid_lon_range` | Check coordinates |
-| 401 | `auth_missing_header`, `auth_invalid_basic`, `auth_invalid_credentials` | Check Basic credentials and revocation |
-| 404 | `outside_portugal` | Check mainland coverage and the active edition |
-| 429 | `rate_limit_ip_exceeded`, `rate_limit_client_exceeded` | Respect `Retry-After: 60` |
-| 500 | `internal_error` | Report the trace ID to the operator |
+Num polígono, o primeiro anel fechado é exterior e os restantes são interiores. Um multipolígono contém uma lista de polígonos. A escrita mantém todos os vértices e orienta os anéis segundo a convenção GeoJSON. Para validar componentes separados, consultar `010935`. Para validar um anel interior, consultar `010945`.
 
-Each application instance allows 300 API requests per IP and 100 per
-authenticated client in fixed one-minute windows. Both limits apply.
-The IP limit includes failed authentication attempts.
+### Respostas de erro
 
-## Build and run
+A aplicação devolve `application/problem+json` com `type`, `title`, `status`, `detail`, `instance`, `traceId`, `category` e `code`. Utilizar `code` para tomar decisões no cliente. O servidor Web pode rejeitar o pedido antes da aplicação.
 
-Install the .NET 10 SDK. From the repository root, run
+| HTTP | Situação |
+| --- | --- |
+| 400 | `missing_lat`, `missing_lon`, `invalid_lat_range`, `invalid_lon_range` ou `invalid_dicofre` |
+| 401 | Basic ausente, inválido ou credenciais incorretas. Inclui `WWW-Authenticate` |
+| 403 | Transporte ou origem não autorizados |
+| 404 | `outside_portugal`, `parish_not_found` ou rota inexistente |
+| 405 | Método não admitido |
+| 429 | Limite por endereço de origem atingido. Respeitar `Retry-After` em segundos |
+| 500 | Erro interno |
+| 503 | Motor indisponível. Verificar `/health/ready` antes de repetir |
 
-```sh
-dotnet restore ReverseGeocodeApi.sln
-dotnet build ReverseGeocodeApi.sln -c Release --no-restore
-dotnet test ReverseGeocodeApi.sln -c Release --no-build
-```
+## Operação e distribuição
 
-Configure Google and Microsoft secrets as described in the
-[deployment guide](DEPLOYMENT.md#authentication). Use the HTTPS profile
-for development.
+`GET /health` verifica o processo. `GET /health/ready` verifica a edição ativa e devolve 503 com o estado enquanto não estiver pronta. Ver [instalação, atualização e recuperação](DEPLOYMENT.md), [notas da versão](RELEASE_NOTES.md) e [avisos de terceiros](THIRD_PARTY_NOTICES.md).
 
-```sh
-dotnet run --project ReverseGeocodeApi.csproj --launch-profile https
-```
-
-Open [the local portal](https://localhost:7099/) or
-[Swagger UI](https://localhost:7099/swagger). Swagger runs only in Development.
-[ReverseGeocodeApi.http](ReverseGeocodeApi.http) contains local request examples. Define the private HTTP client variable `basicCredentials` as the Base64 encoding of the UTF-8 string `email:token`.
-
-## Support and license
-
-Contact [Iteração](mailto:info@iteracao.pt). The source code uses the
-[MIT license](license). Territorial data comes from the Direção-Geral do
-Território's Carta Administrativa Oficial de Portugal (CAOP).
+O código segue a licença em `license`. A cartografia deriva da Carta Administrativa Oficial de Portugal, Direção-Geral do Território, CAOP 2025, camada de freguesias do continente, transformada para WGS 84 e comprimida para distribuição.

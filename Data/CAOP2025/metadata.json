@@ -2,14 +2,15 @@
   "inputFile": "Continente_CAOP2025.gpkg",
   "inputSha256": "7849fb97c77cac65b54d5047b47ecbce8cdfe7e20118dfae794c45f61158211c",
   "output": {
-    "tsvGz": "freguesias.tsv.gz"
+    "tsvGz": "freguesias.tsv.gz",
+    "sha256": "31B3CE824AE0EEFC2DDC7BEEDB432EEC53FC657473FEE7EBD7D9C2B92EA581BD"
   },
   "layer": {
     "name": "cont_freguesias",
     "geomType": "wkbMultiPolygon"
   },
   "srs": {
-    "source": "PROJCS[\u0022ETRS89 / Portugal TM06\u0022,GEOGCS[\u0022ETRS89\u0022,DATUM[\u0022European_Terrestrial_Reference_System_1989\u0022,SPHEROID[\u0022GRS 1980\u0022,6378137,298.257222101,AUTHORITY[\u0022EPSG\u0022,\u00227019\u0022]],AUTHORITY[\u0022EPSG\u0022,\u00226258\u0022]],PRIMEM[\u0022Greenwich\u0022,0,AUTHORITY[\u0022EPSG\u0022,\u00228901\u0022]],UNIT[\u0022degree\u0022,0.0174532925199433,AUTHORITY[\u0022EPSG\u0022,\u00229122\u0022]],AUTHORITY[\u0022EPSG\u0022,\u00224258\u0022]],PROJECTION[\u0022Transverse_Mercator\u0022],PARAMETER[\u0022latitude_of_origin\u0022,39.6682583333333],PARAMETER[\u0022central_meridian\u0022,-8.13310833333333],PARAMETER[\u0022scale_factor\u0022,1],PARAMETER[\u0022false_easting\u0022,0],PARAMETER[\u0022false_northing\u0022,0],UNIT[\u0022metre\u0022,1,AUTHORITY[\u0022EPSG\u0022,\u00229001\u0022]],AXIS[\u0022Easting\u0022,EAST],AXIS[\u0022Northing\u0022,NORTH],AUTHORITY[\u0022EPSG\u0022,\u00223763\u0022]]",
+    "source": "PROJCS[\"ETRS89 / Portugal TM06\",GEOGCS[\"ETRS89\",DATUM[\"European_Terrestrial_Reference_System_1989\",SPHEROID[\"GRS 1980\",6378137,298.257222101,AUTHORITY[\"EPSG\",\"7019\"]],AUTHORITY[\"EPSG\",\"6258\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4258\"]],PROJECTION[\"Transverse_Mercator\"],PARAMETER[\"latitude_of_origin\",39.6682583333333],PARAMETER[\"central_meridian\",-8.13310833333333],PARAMETER[\"scale_factor\",1],PARAMETER[\"false_easting\",0],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],AUTHORITY[\"EPSG\",\"3763\"]]",
     "targetEpsg": 4326
   },
   "counts": {
@@ -19,5 +20,8 @@
     "skippedBadGeom": 0
   },
   "createdAtUtc": "2026-03-05T14:27:35.1782843Z",
-  "elapsed": "00:00:13"
+  "elapsed": "00:00:13",
+  "dataset": "CAOP2025",
+  "referenceDate": "2025-12-31",
+  "coordinateOrder": "LatLon"
 }

@@ -1,68 +1,29 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ReverseGeocodeApi.Local</AssemblyName>
+    <RootNamespace>ReverseGeocodeApi</RootNamespace>
+    <Product>ReverseGeocodeAPI Local</Product>
+    <Version>1.0.0</Version>
+    <Company></Company>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**;publish\**;App_Data\**;Logs\**;2027\**</DefaultItemExcludes>
-    <Version>1.0.9</Version>
-    <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);1591</NoWarn>
-    <RunTestsOnBuild>false</RunTestsOnBuild>
-    <TestConsoleVerbosity>detailed</TestConsoleVerbosity>
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <EnableDefaultContentItems>false</EnableDefaultContentItems>
+    <DebugType>none</DebugType>
+    <UseAppHost>true</UseAppHost>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <PublishRepositoryUrl>false</PublishRepositoryUrl>
+    <GenerateRepositoryUrlAttribute>false</GenerateRepositoryUrlAttribute>
+    <AspNetCoreHostingModel>InProcess</AspNetCoreHostingModel>
   </PropertyGroup>
-
   <ItemGroup>
+    <AssemblyMetadata Include="CloudBaseline" Value="v1.0.9" />
+    <Compile Include="Program.cs;Extensions/*.cs;Models/*.cs;Services/*.cs;Security/*.cs" />
+    <Content Include="Data/CAOP2025/metadata.json;Data/CAOP2025/freguesias.tsv.gz"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="NetTopologySuite" Version="2.6.0" />
-    <PackageReference Include="Serilog.AspNetCore" Version="10.0.0" />
-    <PackageReference Include="Serilog.Settings.Configuration" Version="10.0.1" />
-    <PackageReference Include="Swashbuckle.AspNetCore" Version="10.3.1" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.Google" Version="10.0.16" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.16" />
-    <!-- Override the affected transitive version from IdentityModel until it resolves 10.0.16 or later. -->
-    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Serilog" Version="4.4.2" />
+    <PackageReference Include="Serilog.Sinks.File" Version="8.0.0" />
   </ItemGroup>
-
-  <ItemGroup>
-    <Folder Include="Controllers\" />
-    <Folder Include="Data\CAOP2025\" />
-    <Folder Include="Services\" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Content Update="Data\**\*">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </Content>
-  </ItemGroup>
-
-  <ItemGroup>
-    <Content Update="appsettings.Development.json">
-      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-      <CopyToPublishDirectory>Never</CopyToPublishDirectory>
-    </Content>
-  </ItemGroup>
-
-  <ItemGroup>
-    <Content Remove="ReverseGeocodeApi.Tests\**\*" />
-    <Compile Remove="ReverseGeocodeApi.Tests\**\*.cs" />
-    <EmbeddedResource Remove="ReverseGeocodeApi.Tests\**\*" />
-    <None Remove="ReverseGeocodeApi.Tests\**\*" />
-  </ItemGroup>
-
-  <Target Name="RunUnitTestsAfterBuild"
-          AfterTargets="Build"
-          Condition="'$(RunTestsOnBuild)' == 'true'">
-    <MakeDir Directories="$(MSBuildProjectDirectory)\ReverseGeocodeApi.Tests\TestResults" />
-    <Exec Command="dotnet test &quot;$(MSBuildProjectDirectory)\ReverseGeocodeApi.Tests\ReverseGeocodeApi.Tests.csproj&quot; --logger &quot;console;verbosity=$(TestConsoleVerbosity)&quot; --logger &quot;trx;LogFileName=test-results.trx&quot; -p:RunTestsOnBuild=false" />
-  </Target>
-
-  <ItemGroup>
-    <None Update="Data\CAOP2025\freguesias.tsv.gz">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
-  </ItemGroup>
-
 </Project>

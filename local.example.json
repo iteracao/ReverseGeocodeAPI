@@ -1,0 +1,10 @@
+{
+  "Local": {
+    "Email": "",
+    "Token": "",
+    "AllowedNetworks": "",
+    "LogDirectory": "",
+    "RequestsPerMinute": 300,
+    "ActiveDataset": "CAOP2025"
+  }
+}

@@ -1,94 +1,35 @@
-# Reverse Geocode API maintenance guide
+# ReverseGeocodeAPI Local — manutenção
 
-Read [README.md](README.md) for the public contract and
-[DEPLOYMENT.md](DEPLOYMENT.md) for configuration, verification and rollback.
+## Origem e âmbito
 
-## Runtime and ownership
+Branch `feature/local-deployment`, criado da tag Cloud `v1.0.9`, commit `1ab4c4d2ab2db8ab52e2d5776e2d2b94931e8191`. A sequência Local começa em `1.0.0` com tags `local-vX.Y.Z`. Preservar `master` e as tags Cloud. Nunca reutilizar a numeração Cloud para identificar uma distribuição Local.
 
-The Git tag `v1.0.9` marks the Cloud baseline on `master`. See the
-[release notes](RELEASE_NOTES.md) for the migration and regression checks.
-The public API remains at `/api/v1`.
+## Decisões de arquitetura
 
-The solution contains an ASP.NET Core Web API and an xUnit test executable.
-Both target `net10.0`. The current service uses Google and Microsoft portal
-sign-in, SQLite token storage and HTTP Basic API credentials. Proposals under
-`2027/` describe future work and are excluded from the application.
+- ASP.NET Core e .NET 10 com rotas mínimas, sem portal, cookies, OAuth, gestão de utilizadores, persistência de identidades, SQLite ou dependências de serviços externos. Apenas NetTopologySuite, Serilog e Serilog.Sinks.File no grafo NuGet da aplicação.
+- `Program.cs` lê configuração externa e prepara logs. `LocalApplication` aplica HTTPS, restrição de rede, limite por origem e autenticação. `LocalAccess` compara resumos de comprimento fixo em tempo constante. A configuração só é lida no arranque.
+- `EditionLoader` constrói uma edição candidata em segundo plano e só publica a referência completa após validação. Uma falha deixa a prontidão negativa. Não há recarregamento automático, cache por rota ou seleção de edição pelo cliente.
+- `CaopDatasetService` verifica metadados, SHA-256, contagem, relações administrativas, unicidade, eixos e validade geométrica. Converte a ordem dos eixos uma única vez. A pesquisa espacial usa STRtree, `Covers` e desempate pela ordem de origem. O dicionário DICOFRE aponta para os mesmos registos e a listagem reutiliza os objetos administrativos.
+- `ParishFeature` escreve GeoJSON diretamente a partir da geometria indexada, sem a simplificar ou duplicar a árvore de coordenadas. Manter DICOFRE textual e validar polígonos, componentes separados e anéis interiores.
+- IIS *in-process* gere ciclo de vida, HTTPS e isolamento. Uma segunda modalidade como serviço Windows exigiria outro processo de instalação, recuperação e gestão de certificados sem benefício identificado para este destino.
 
-| Location | Responsibility |
-| --- | --- |
-| `Program.cs` | Create operational directories, configure Serilog and start the host |
-| `Extensions/ServiceCollectionExtensions.cs` | Register options, OAuth, cookies, antiforgery, Data Protection, rate limits and Swagger |
-| `Extensions/WebApplicationExtensions.cs` | Build the middleware pipeline, serve portal pages and map health and session routes |
-| `Controllers/ReverseGeocodeController.cs` | Validate inputs and expose the two v1 queries |
-| `Extensions/ProblemFactory.cs` | Create Problem Details for API and platform failures |
-| `Services/CaopDatasetService.cs` | Read the export and query its NetTopologySuite STRtree |
-| `Security/` | Validate credentials, limit requests and persist protected tokens |
-| `Pathing/AppDataPaths.cs` | Resolve data and key directories |
-| `wwwroot/` | Portal HTML, CSS, JavaScript and branding |
-| `ReverseGeocodeApi.Tests/` | Controller, spatial, token store, middleware and portal regression tests |
+## Desenvolvimento e distribuição
 
-## Spatial data
+Usar Windows x64, SDK .NET 10 e PowerShell 7.4 ou posterior. Executar na raiz do repositório.
 
-- `Caop:DataRoot` defaults to `Data`, relative to the application binaries.
-  The supplied settings select `CAOP2025/freguesias.tsv.gz` and `metadata.json`.
-- The configured edition loads once per process, under a lock. Dataset listing
-  enumerates directories. An available directory may still have missing files.
-- The export contains DICOFRE, parish, municipality, district, area, description
-  and WKT. Keep codes as strings and retain all polygon components and holes.
-- The current export uses EPSG 4326 with X = latitude and Y = longitude.
-  Keep `Caop:CoordinateOrder` set to `LatLon` for this dataset. `LonLat` is
-  supported for other exports. Verify with a known point after changing exports.
-- The mainland precheck runs before loading data. The index narrows candidates,
-  then `Covers` includes polygon boundaries. Source order resolves ties.
-- Malformed rows and unreadable WKT are logged and skipped. A successful load
-  alone does not establish completeness. Compare the loaded count with
-  `counts.rowsWritten` and inspect the warnings.
-- `GET /health` reads current state without warming up the index. Restart the
-  service after changing editions and verify the edition and record count.
-
-## Authentication and request flow
-
-1. The portal sends the browser to `/auth/google` or `/auth/microsoft`.
-   External sign-in completes through `/auth/callback`. The portal uses a
-   30-day sliding session cookie. Anonymous requests for `/tokens.html` are
-   redirected to `/login.html` before HTML is served.
-2. Authenticated browser calls read `/auth/me` and `/auth/client-token`.
-   Fetch `GET /auth/antiforgery-token` and send its `requestToken` as
-   `X-CSRF-TOKEN` with the session cookie on `POST /auth/client-token` and
-   `POST /logout`. Invalid antiforgery tokens return `400 csrf_invalid`.
-3. API requests go through the IP limit, Basic validation, then the client
-   limit. These in-memory limits are per process. Keep raw tokens out of
-   request claims, limiter keys and logs.
-4. SQLite stores `Token`, `TokenHash`, `Email`, `CreatedAtUtc`, `LastSeenAtUtc`
-   and `RevokedAtUtc` in `ApiClientTokens`. Data Protection protects the token
-   value. The store can read legacy GUIDs and migrate them during issuance.
-   A filtered unique index permits one active token per normalized email.
-   Subsequent issuance reuses a readable token. An unreadable active token
-   can be replaced during issuance. Retain the key ring across deployments.
-5. Validation checks the database on each API request. Usage updates are
-   limited to once per UTC day. Revocation keeps the historical row.
-   Signing out of the portal does not revoke the API token.
-
-## Maintenance checks
-
-Use the solution-level commands in the README. The test project uses xUnit v3
-with the VSTest adapter and `xunit.v3.mtp-off` to preserve `dotnet test`,
-TRX logging and the optional `RunTestsOnBuild` target. Use a disposable
-environment for tests. The store uses the `HOME` environment variable when set.
-
-```sh
-dotnet list ReverseGeocodeApi.sln package --vulnerable --include-transitive
-dotnet list ReverseGeocodeApi.sln package --deprecated --include-transitive
-dotnet list ReverseGeocodeApi.sln package --outdated
+```powershell
+pwsh -NoProfile -File ./scripts/ci.ps1
+pwsh -NoProfile -File ./scripts/package.ps1
 ```
 
-Check the target framework before accepting new major versions. Keep the
-`Microsoft.Bcl.Cryptography` override until the OpenID Connect dependency
-chain resolves a patched build without it. After changing Swagger dependencies,
-check the Development document at `/swagger/v1/swagger.json` for both API paths
-and the HTTP Basic security scheme.
+A CI restaura, compila em Release com avisos tratados como erros, executa a regressão e verifica vulnerabilidades, pacotes descontinuados e a lista de dependências admitidas. A auditoria inclui dependências transitivas e exige acesso ao catálogo NuGet durante a construção.
 
-For portal changes, check anonymous and authenticated access, antiforgery
-rejection and the asset version placeholders. HTML is rendered by the portal
-middleware. Register any new HTML page there and decide whether it needs a
-session. Static file serving excludes HTML.
+As versões principais mais recentes de Microsoft.AspNetCore.TestHost e Microsoft.Bcl.AsyncInterfaces pertencem à linha 11. Manter o primeiro alinhado com o ASP.NET Core 10. O segundo é uma dependência transitiva do xUnit. Nenhum integra a distribuição.
+
+O empacotamento publica para `win-x64`, confere a versão e os ficheiros admitidos, extrai o ZIP num diretório temporário e compara os hashes. `verify-package.ps1` valida a CAOP e inicia o executável com credenciais e certificado efémeros em loopback. Verifica TLS, acesso, prontidão, contratos e privacidade dos logs. Apenas numa máquina de teste com inspeção TLS local, `-InspectedLoopback` permite fixar o certificado reemitido após uma primeira ligação anónima com nome aleatório e SAN de loopback. A opção é recusada na CI e não existe na API.
+
+A workflow `local.yml` executa CI em push e pedidos de integração do branch Local. Um push para `feature/local-deployment` ou para uma tag `local-vX.Y.Z` com versão coincidente executa também Package após a aprovação da CI. Os pedidos de integração executam apenas a CI. A execução manual depende da disponibilidade da workflow no branch predefinido. Os artefactos são o ZIP e o respetivo SHA-256 em `artifacts/`. Sem deployment automático.
+
+## Revisão obrigatória
+
+Antes de commit, push ou distribuição, rever o diff e os novos ficheiros, configuração, exemplos, logs e conteúdo integral do pacote. Excluir propostas, dados operacionais, caminhos privados, credenciais e identidades. Nunca publicar em caso de dúvida. Testar uma instalação isolada, a troca controlada de cartografia e a recuperação segundo [DEPLOYMENT.md](DEPLOYMENT.md).
