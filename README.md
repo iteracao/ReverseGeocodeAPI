@@ -1,8 +1,11 @@
 # ReverseGeocodeAPI Local for mainland Portugal
 
 Resolve GPS coordinates to a parish (*freguesia*), municipality (*concelho*),
-district (*distrito*) and INE/DICOFRE code. The bundled CAOP 2025 dataset
-covers 3,049 parishes in mainland Portugal. Madeira and the Azores are outside its coverage.
+district (*distrito*) and INE/DICOFRE code.
+
+Each release ships with a specific CAOP edition. Local 1.0.0 includes CAOP 2025,
+covering 3,049 parishes in mainland Portugal. Madeira and the Azores are outside
+its coverage. Each new CAOP edition requires a separate installation.
 
 This .NET 10 edition is based on Cloud `v1.0.9`. It runs locally with one technical identity. See [installation and configuration](DEPLOYMENT.md).
 

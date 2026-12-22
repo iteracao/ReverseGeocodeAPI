@@ -1,5 +1,8 @@
 # Install ReverseGeocodeAPI Local on .NET 10
 
+Each release ships with a specific CAOP edition. Install each new CAOP edition
+in a separate IIS site with its own application pool and physical directory.
+
 ## 1. Prepare the host
 
 - Build with the .NET 10 SDK. Install the latest serviced ASP.NET Core 10
