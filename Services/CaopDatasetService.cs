@@ -2,6 +2,7 @@ namespace ReverseGeocodeApi.Services;
 
 using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
@@ -69,7 +70,25 @@ public sealed class CaopDatasetService : ICaopDatasetService
             current = _active;
             if (current != null) return current;
 
-            current = LoadDataset(Req(_options.ActiveDataset, "Caop:ActiveDataset"));
+            try
+            {
+                current = LoadDataset(Req(_options.ActiveDataset, "Caop:ActiveDataset"));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+                or JsonException or KeyNotFoundException or TopologyException or InvalidOperationException or FormatException or ArgumentException)
+            {
+                var reason = ex switch
+                {
+                    InvalidDataException => ex.Message,
+                    DirectoryNotFoundException => "Edition directory is missing.",
+                    FileNotFoundException => "Metadata or TSV file is missing.",
+                    JsonException or KeyNotFoundException or FormatException => "Invalid or incomplete metadata.",
+                    DecoderFallbackException => "Invalid UTF-8 data.",
+                    _ => ex.GetType().Name
+                };
+                _logger.LogError("CAOP load failed for {Dataset}: {Reason}", ActiveDatasetName, reason);
+                throw new InvalidDataException("CAOP edition could not be loaded.", ex);
+            }
             _active = current;
             return current;
         }
@@ -90,14 +109,13 @@ public sealed class CaopDatasetService : ICaopDatasetService
     {
         var ds = GetActiveOrLoad();
         return new ParishListResponse(ds.DatasetName, ds.Records.Count,
-            ds.Records.Select(r => new ParishInfo(r.Dicofre, r.Freguesia, r.Concelho, r.Distrito)));
+            ds.Records.Values.Select(r => new ParishInfo(r.Dicofre, r.Freguesia, r.Concelho, r.Distrito)));
     }
 
     public ParishFeature? GetParishGeometry(string dicofre)
     {
         var ds = GetActiveOrLoad();
-        var record = ds.Records.FirstOrDefault(r => r.Dicofre == dicofre);
-        if (record is null) return null;
+        if (!ds.Records.TryGetValue(dicofre, out var record)) return null;
 
         var properties = new ParishProperties(ds.DatasetName, ds.CreatedAtUtc, record.Dicofre,
             record.Freguesia, record.Concelho, record.Distrito);
@@ -148,7 +166,6 @@ public sealed class CaopDatasetService : ICaopDatasetService
         {
             var r = candidate.Record;
             if (!r.Envelope.Contains(point.Coordinate)) continue;
-            if (r.Geometry == null) continue;
 
             if (r.Geometry.Covers(point))
             {
@@ -180,112 +197,139 @@ public sealed class CaopDatasetService : ICaopDatasetService
 
     private LoadedDataset LoadDataset(string datasetName)
     {
-        var root = ResolveDataRoot();
-        var datasetDir = Path.Combine(root, datasetName);
-
-        var metadataFile = Req(_options.MetadataFile, "Caop:MetadataFile");
-        var metaPath = Path.Combine(datasetDir, metadataFile);
-
-        if (!Directory.Exists(datasetDir))
-            throw new DirectoryNotFoundException($"Dataset folder not found: {datasetDir}");
-
-        using var metadata = File.Exists(metaPath)
-            ? JsonDocument.Parse(File.ReadAllText(metaPath, Encoding.UTF8))
-            : null;
-
-        // Determine TSV file name: prefer config, but fallback to metadata.output.tsv/tsvGz if present.
-        var tsvFile = Req(_options.TsvFile, "Caop:TsvFile");
-        if (metadata != null)
+        var folder = ResolveDatasetFilePath(ResolveDataRoot(), datasetName, "edition");
+        var metaPath = ResolveDatasetFilePath(folder, _options.MetadataFile, "metadata");
+        var dataPath = ResolveDatasetFilePath(folder, _options.TsvFile, "TSV");
+        var metadata = CaopMetadata.Read(metaPath, datasetName, _options.TsvFile);
+        using var file = File.OpenRead(dataPath);
+        if (metadata.Sha256 != null)
         {
-            if (TryGetString(metadata.RootElement, "output", "tsv", out var tsvFromMeta) && !string.IsNullOrWhiteSpace(tsvFromMeta))
-                tsvFile = tsvFromMeta!;
-            else if (TryGetString(metadata.RootElement, "output", "tsvGz", out var tsvGzFromMeta) && !string.IsNullOrWhiteSpace(tsvGzFromMeta))
-                tsvFile = tsvGzFromMeta!;
+            var hash = Convert.ToHexString(SHA256.HashData(file));
+            if (!hash.Equals(metadata.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("CAOP export SHA-256 mismatch.");
+            file.Position = 0;
         }
 
-        var tsvPath = ResolveDatasetFilePath(datasetDir, tsvFile, "TSV");
-        if (!File.Exists(tsvPath))
-            throw new FileNotFoundException($"TSV file not found: {tsvPath}");
+        _logger.LogInformation("Loading dataset {Dataset}", datasetName);
+        using var gzip = dataPath.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ? new CheckedGZipStream(file) : null;
+        using var reader = new StreamReader((Stream?)gzip ?? file, new UTF8Encoding(false, true), false);
+        const string header = "DICOFRE\tFREGUESIA\tCONCELHO\tDISTRITO\tAREA_HA\tDESCRICAO\tWKT_4326";
+        if (reader.ReadLine()?.TrimStart('\uFEFF') != header)
+            throw new InvalidDataException("Unexpected CAOP TSV header.");
 
-        _logger.LogInformation("Loading dataset {Dataset} from {Path}", datasetName, tsvPath);
-
-        var wktReader = new WKTReader();
-        var records = new List<FreguesiaRecord>(capacity: 4096);
+        var wktReader = new WKTReader { IsStrict = true, IsOldNtsCoordinateSyntaxAllowed = false };
+        var records = new Dictionary<string, FreguesiaRecord>(StringComparer.Ordinal);
+        var districts = new Dictionary<string, string>();
+        var municipalities = new Dictionary<string, string>();
+        var names = new HashSet<(string Municipality, string Parish)>();
         var spatialIndex = new STRtree<IndexedFreguesiaRecord>();
-
-        using var stream = OpenPossiblyGz(tsvPath);
-        using var sr = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-
-        string? header = sr.ReadLine();
-        if (header == null)
-            throw new InvalidDataException("TSV file is empty.");
-
-        // Expected header: DICOFRE\tFREGUESIA\tCONCELHO\tDISTRITO\tAREA_HA\tDESCRICAO\tWKT_4326
         var lineNo = 1;
-        while (true)
+        while (reader.ReadLine() is { } line)
         {
-            var line = sr.ReadLine();
-            if (line == null) break;
             lineNo++;
-            if (string.IsNullOrWhiteSpace(line)) continue;
+            var fields = line.Split('\t');
+            if (fields.Length != 7 || fields.Any(string.IsNullOrWhiteSpace))
+                throw new InvalidDataException($"Missing or extra TSV fields at line {lineNo}.");
 
-            var remaining = line.AsSpan();
-            if (!TryReadRequiredColumn(ref remaining, out var dicofreSpan) ||
-                !TryReadRequiredColumn(ref remaining, out var freguesiaSpan) ||
-                !TryReadRequiredColumn(ref remaining, out var concelhoSpan) ||
-                !TryReadRequiredColumn(ref remaining, out var distritoSpan) ||
-                !TryReadRequiredColumn(ref remaining, out var areaHaSpan) ||
-                !TryReadRequiredColumn(ref remaining, out var descricaoSpan))
+            var code = fields[0];
+            if (!FreguesiaRecord.IsValidCode(code) || records.ContainsKey(code))
+                throw new InvalidDataException($"Invalid or duplicate DICOFRE at line {lineNo}.");
+
+            if (!MatchesName(districts, code[..2], fields[3]) ||
+                !MatchesName(municipalities, code[..4], fields[2]) ||
+                !names.Add((code[..4], fields[1].Trim().Normalize().ToUpperInvariant())))
+                throw new InvalidDataException($"Inconsistent administrative names at line {lineNo}.");
+
+            if (!double.TryParse(fields[4], NumberStyles.Float, CultureInfo.InvariantCulture, out var area) ||
+                !double.IsFinite(area) || area <= 0)
+                throw new InvalidDataException($"Invalid area at line {lineNo}.");
+
+            var geometry = ReadGeometry(wktReader, fields[6], lineNo);
+            var record = new FreguesiaRecord
             {
-                _logger.LogWarning("Skipping invalid TSV row at line {LineNo}: expected at least 7 columns", lineNo);
-                continue;
-            }
-
-            var wktSpan = remaining;
-            var nextTab = wktSpan.IndexOf('\t');
-            if (nextTab >= 0)
-                wktSpan = wktSpan[..nextTab];
-
-            var wkt = wktSpan.ToString();
-            Geometry geom;
-            try
-            {
-                geom = wktReader.Read(wkt);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Skipping row with bad WKT at line {LineNo}", lineNo);
-                continue;
-            }
-
-            double areaHa = 0;
-            _ = double.TryParse(areaHaSpan, NumberStyles.Float, CultureInfo.InvariantCulture, out areaHa);
-
-            var rec = new FreguesiaRecord
-            {
-                Dicofre = dicofreSpan.ToString(),
-                Freguesia = freguesiaSpan.ToString(),
-                Concelho = concelhoSpan.ToString(),
-                Distrito = distritoSpan.ToString(),
-                AreaHa = areaHa,
-                Descricao = descricaoSpan.ToString(),
-                Geometry = geom,
-                Envelope = geom.EnvelopeInternal
+                Dicofre = code, Freguesia = fields[1], Concelho = fields[2], Distrito = fields[3],
+                AreaHa = area, Descricao = fields[5], Geometry = geometry, Envelope = geometry.EnvelopeInternal
             };
-
-            records.Add(rec);
-            spatialIndex.Insert(rec.Envelope, new IndexedFreguesiaRecord(records.Count, rec));
+            records.Add(code, record);
+            spatialIndex.Insert(record.Envelope, new IndexedFreguesiaRecord(records.Count, record));
         }
+
+        gzip?.CheckLength();
+        if (records.Count != metadata.Rows)
+            throw new InvalidDataException($"Expected {metadata.Rows} CAOP records, read {records.Count}.");
 
         spatialIndex.Build();
-
-        string? createdAtUtc = null;
-        if (metadata != null && TryGetString(metadata.RootElement, "createdAtUtc", out var created))
-            createdAtUtc = created;
-
         _logger.LogInformation("Loaded dataset {Dataset}: {Count} records", datasetName, records.Count);
+        return new LoadedDataset(datasetName, metadata.CreatedAtUtc, records, spatialIndex);
+    }
 
-        return new LoadedDataset(datasetName, createdAtUtc, records, spatialIndex);
+    private static bool MatchesName(Dictionary<string, string> names, string prefix, string value)
+    {
+        var name = value.Trim().Normalize();
+        return names.TryAdd(prefix, name) || names[prefix] == name;
+    }
+
+    private Geometry ReadGeometry(WKTReader reader, string wkt, int lineNo)
+    {
+        Geometry geometry;
+        try
+        {
+            // WKTReader stops after the first geometry, even if the field contains more data.
+            var text = wkt.AsSpan().Trim();
+            var start = text.IndexOf('(');
+            if (start < 0 || !(text[..start].TrimEnd().Equals("POLYGON", StringComparison.OrdinalIgnoreCase) ||
+                text[..start].TrimEnd().Equals("MULTIPOLYGON", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException($"Expected 2D polygon WKT at line {lineNo}.");
+
+            var depth = 0;
+            for (var i = start; i < text.Length; i++)
+            {
+                if (text[i] == '(') depth++;
+                if (text[i] == ')') depth--;
+                if (depth == 0 && i != text.Length - 1)
+                    throw new InvalidDataException($"Trailing WKT data at line {lineNo}.");
+            }
+            geometry = reader.Read(wkt);
+        }
+        catch (Exception ex) when (ex is ParseException or ArgumentException or FormatException or OverflowException)
+        {
+            throw new InvalidDataException($"Invalid WKT at line {lineNo}.");
+        }
+
+        if (geometry is not (Polygon or MultiPolygon) || geometry.IsEmpty || !geometry.IsValid ||
+            geometry is MultiPolygon multi && multi.Geometries.Any(part => part.IsEmpty))
+            throw new InvalidDataException($"Invalid or empty polygon at line {lineNo}.");
+
+        var box = geometry.EnvelopeInternal;
+        var lonLat = string.Equals(_options.CoordinateOrder, "LonLat", StringComparison.OrdinalIgnoreCase);
+        if (!(lonLat
+            ? IsInsidePortugalPrecheck(box.MinY, box.MinX) && IsInsidePortugalPrecheck(box.MaxY, box.MaxX)
+            : IsInsidePortugalPrecheck(box.MinX, box.MinY) && IsInsidePortugalPrecheck(box.MaxX, box.MaxY)))
+            throw new InvalidDataException($"Coordinates outside mainland bounds at line {lineNo}.");
+
+        return geometry;
+    }
+
+    // GZipStream verifies CRC when the trailer is present. Also reject a missing or truncated trailer.
+    private sealed class CheckedGZipStream(FileStream file) : GZipStream(file, CompressionMode.Decompress, leaveOpen: true)
+    {
+        private long _bytes;
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var read = base.Read(buffer, offset, count);
+            _bytes += read;
+            return read;
+        }
+
+        public void CheckLength()
+        {
+            Span<byte> size = stackalloc byte[4];
+            BaseStream.Seek(-size.Length, SeekOrigin.End);
+            BaseStream.ReadExactly(size);
+            if (System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(size) != (uint)_bytes)
+                throw new InvalidDataException("Invalid gzip trailer or truncated export.");
+        }
     }
 
     private string ResolveDataRoot()
@@ -293,14 +337,6 @@ public sealed class CaopDatasetService : ICaopDatasetService
         var root = Req(_options.DataRoot, "Caop:DataRoot");
         if (Path.IsPathRooted(root)) return root;
         return Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, root));
-    }
-
-    private static Stream OpenPossiblyGz(string path)
-    {
-        var fs = File.OpenRead(path);
-        if (path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase))
-            return new GZipStream(fs, CompressionMode.Decompress);
-        return fs;
     }
 
     private Point CreatePoint(double lat, double lon)
@@ -320,45 +356,12 @@ public sealed class CaopDatasetService : ICaopDatasetService
         return value;
     }
 
-    private static bool TryGetString(JsonElement root, string prop, out string? value)
-    {
-        value = null;
-        if (root.ValueKind != JsonValueKind.Object) return false;
-        if (!root.TryGetProperty(prop, out var el)) return false;
-        if (el.ValueKind != JsonValueKind.String) return false;
-        value = el.GetString();
-        return !string.IsNullOrWhiteSpace(value);
-    }
-
-    private static bool TryGetString(JsonElement root, string p1, string p2, out string? value)
-    {
-        value = null;
-        if (root.ValueKind != JsonValueKind.Object) return false;
-        if (!root.TryGetProperty(p1, out var el1)) return false;
-        if (el1.ValueKind != JsonValueKind.Object) return false;
-        return TryGetString(el1, p2, out value);
-    }
-
-    private static bool TryReadRequiredColumn(ref ReadOnlySpan<char> remaining, out ReadOnlySpan<char> column)
-    {
-        var tabIndex = remaining.IndexOf('\t');
-        if (tabIndex < 0)
-        {
-            column = default;
-            return false;
-        }
-
-        column = remaining[..tabIndex];
-        remaining = remaining[(tabIndex + 1)..];
-        return true;
-    }
-
     private static string ResolveDatasetFilePath(string datasetDir, string fileName, string label)
     {
         if (string.IsNullOrWhiteSpace(fileName))
             throw new InvalidOperationException($"{label} filename is required.");
 
-        if (Path.IsPathRooted(fileName))
+        if (fileName is "." or ".." || Path.IsPathRooted(fileName))
             throw new InvalidOperationException($"{label} filename must be relative to dataset directory.");
 
         if (fileName.Contains(Path.DirectorySeparatorChar) || fileName.Contains(Path.AltDirectorySeparatorChar))
@@ -381,7 +384,7 @@ public sealed class CaopDatasetService : ICaopDatasetService
 public sealed record LoadedDataset(
     string DatasetName,
     string? CreatedAtUtc,
-    IReadOnlyList<FreguesiaRecord> Records,
+    IReadOnlyDictionary<string, FreguesiaRecord> Records,
     STRtree<IndexedFreguesiaRecord> SpatialIndex);
 
 public sealed record IndexedFreguesiaRecord(

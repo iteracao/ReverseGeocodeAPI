@@ -39,6 +39,18 @@ dotnet list ReverseGeocodeApi.sln package --deprecated --include-transitive --no
 pwsh -NoProfile -File ./scripts/package.ps1
 ```
 
+Set `Caop:ActiveDataset` in the base `appsettings.json` before packaging.
+The ZIP contains only `TsvFile` and `MetadataFile` from the selected folder under
+`Data`. The package script runs the API loader on the extracted files.
+
+Use the supplied metadata format. Match `inputFile` to `Continente_<edition>.gpkg`
+and `output.tsvGz` (or `output.tsv`) to the configured export. Set `output.sha256`
+to the SHA-256 of that file as distributed, including compression. The package
+requires this hash. `inputSha256` identifies the original GeoPackage.
+The export must use EPSG 4326 and a UTC creation time. Both `featuresSeen` and
+`rowsWritten` must equal the number of parishes, with no skipped geometries.
+CAOP 2025 is also checked against the approved hashes and 3,049 records.
+
 Packaging uses PowerShell 7.4 or newer. The script publishes a framework-dependent Windows x64 ZIP and SHA-256 file under `artifacts/local`. It validates empty credentials, the IIS handler, the version and the supplied CAOP export. The ZIP excludes `wwwroot` and installation-specific files. Verify the SHA-256 against a trusted copy before extracting. CI validates pull requests and packages pushes on the Local branch. There is no deployment step.
 
 ### IIS and Kestrel

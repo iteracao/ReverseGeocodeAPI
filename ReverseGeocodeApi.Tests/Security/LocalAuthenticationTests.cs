@@ -5,7 +5,10 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using NetTopologySuite.Geometries;
+using ReverseGeocodeApi.Services;
 using ReverseGeocodeApi.Controllers;
 using ReverseGeocodeApi.Extensions;
 
@@ -19,7 +22,7 @@ public sealed class LocalAuthenticationTests
     private static readonly string[] ProtectedRoutes =
         ["/api/v1/datasets", "/api/v1/reverse-geocode", "/api/v1/parishes", "/api/v1/parishes/060225/geometry"];
 
-    private static async Task<WebApplication> StartAsync(string? email, string? token, string environment = "Production")
+    private static async Task<WebApplication> StartAsync(string? email, string? token, string environment = "Production", string? dataRoot = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -31,6 +34,9 @@ public sealed class LocalAuthenticationTests
         builder.Logging.ClearProviders();
         builder.Configuration["Authentication:Email"] = email;
         builder.Configuration["Authentication:Token"] = token;
+        // Keep the approved reference fixture independent of the edition selected for packaging.
+        builder.Configuration["Caop:ActiveDataset"] = "CAOP2025";
+        if (dataRoot != null) builder.Configuration["Caop:DataRoot"] = dataRoot;
         builder.Services.AddReverseGeocodeServices();
         var app = builder.Build();
         app.UseReverseGeocodePipeline();
@@ -49,6 +55,54 @@ public sealed class LocalAuthenticationTests
     private static void Authorize(HttpClient client) =>
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Email}:{Token}")));
+
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public async Task MissingEdition_ReturnsProblemDetailsAndLeavesHealthAvailable(string environment)
+    {
+        var missing = "missing-" + Guid.NewGuid().ToString("N");
+        await using var app = await StartAsync(Email, Token, environment, missing);
+        using var client = Client(app);
+        Authorize(client);
+        foreach (var route in ProtectedRoutes)
+        {
+            var url = route.EndsWith("reverse-geocode", StringComparison.Ordinal)
+                ? route + "?lat=40.3479&lon=-8.5941" : route;
+            using var response = await client.GetAsync(url, Ct);
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+            Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+            var body = await response.Content.ReadAsStringAsync(Ct);
+            Assert.DoesNotContain(missing, body);
+            Assert.DoesNotContain(Token, body);
+            using var problem = JsonDocument.Parse(body);
+            Assert.Equal("internal_error", problem.RootElement.GetProperty("code").GetString());
+            Assert.Equal(500, problem.RootElement.GetProperty("status").GetInt32());
+            Assert.True(problem.RootElement.TryGetProperty("traceId", out _));
+        }
+        using var health = JsonDocument.Parse(await client.GetStringAsync("/health", Ct));
+        Assert.False(health.RootElement.GetProperty("loaded").GetBoolean());
+        Assert.Equal(0, health.RootElement.GetProperty("records").GetInt32());
+    }
+
+    [Fact]
+    public async Task IpLimit_AppliesBeforeAuthenticationAndExcludesHealth()
+    {
+        await using var app = await StartAsync(Email, Token);
+        using var client = Client(app);
+        for (var i = 0; i < 300; i++)
+        {
+            using var attempt = await client.GetAsync("/api/v1/datasets", Ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, attempt.StatusCode);
+        }
+        using var response = await client.GetAsync("/api/v1/datasets", Ct);
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(TimeSpan.FromMinutes(1), response.Headers.RetryAfter?.Delta);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("rate_limit_ip_exceeded", problem.RootElement.GetProperty("code").GetString());
+        using var health = await client.GetAsync("/health", Ct);
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+    }
 
     [Theory]
     [InlineData("missing")]
@@ -268,13 +322,15 @@ public sealed class LocalAuthenticationTests
         foreach (var code in new[] { "060225", "0302FA" })
         {
             var item = items.Single(i => i.GetProperty("dicofre").GetString() == code);
-            using var feature = JsonDocument.Parse(await client.GetStringAsync($"/api/v1/parishes/{code}/geometry", Ct));
+            using var response = await client.GetAsync($"/api/v1/parishes/{code}/geometry", Ct);
+            response.EnsureSuccessStatusCode();
+            Assert.Equal("application/geo+json", response.Content.Headers.ContentType?.MediaType);
+            using var feature = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
             var properties = feature.RootElement.GetProperty("properties");
             foreach (var field in item.EnumerateObject())
                 Assert.Equal(field.Value.GetString(), properties.GetProperty(field.Name).GetString());
         }
-        await AssertGeometry(client, "010935", 2, 0);
-        await AssertGeometry(client, "010945", 1, 1);
+        AssertCompleteExport(app.Services.GetRequiredService<ICaopDatasetService>(), items);
         foreach (var (code, status, error) in new[] { ("123", 400, "invalid_dicofre"), ("999999", 404, "parish_not_found") })
         {
             using var response = await client.GetAsync($"/api/v1/parishes/{code}/geometry", Ct);
@@ -285,58 +341,86 @@ public sealed class LocalAuthenticationTests
         }
     }
 
-    private static async Task AssertGeometry(HttpClient client, string code, int parts, int holes)
+    private static void AssertCompleteExport(ICaopDatasetService service, JsonElement[] items)
     {
-        using var response = await client.GetAsync($"/api/v1/parishes/{code}/geometry", Ct);
-        response.EnsureSuccessStatusCode();
-        Assert.Equal("application/geo+json", response.Content.Headers.ContentType?.MediaType);
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
-        var feature = document.RootElement;
-        Assert.Equal("Feature", feature.GetProperty("type").GetString());
-        Assert.Equal(code, feature.GetProperty("id").GetString());
-        Assert.Equal(code, feature.GetProperty("properties").GetProperty("dicofre").GetString());
-        Assert.Equal("CAOP2025", feature.GetProperty("properties").GetProperty("dataset").GetString());
-        var geom = feature.GetProperty("geometry");
-        Assert.Equal("MultiPolygon", geom.GetProperty("type").GetString());
-        var components = geom.GetProperty("coordinates").EnumerateArray().ToArray();
-        Assert.Equal(parts, components.Length);
-        Assert.Equal(holes, components.Sum(p => p.GetArrayLength() - 1));
         using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Data", "CAOP2025", "freguesias.tsv.gz"));
         using var gzip = new System.IO.Compression.GZipStream(file, System.IO.Compression.CompressionMode.Decompress);
         using var reader = new StreamReader(gzip);
-        string? row;
-        do { row = reader.ReadLine(); } while (row != null && !row.StartsWith(code + "\t", StringComparison.Ordinal));
-        Assert.NotNull(row);
-        var original = new NetTopologySuite.IO.WKTReader().Read(row.Split('\t')[6]);
-        for (var index = 0; index < components.Length; index++)
+        var wkt = new NetTopologySuite.IO.WKTReader();
+        var parts = 0;
+        var holes = 0;
+        var vertices = 0;
+        reader.ReadLine();
+        foreach (var item in items)
         {
-            var poly = components[index];
-            var source = (NetTopologySuite.Geometries.Polygon)original.GetGeometryN(index);
-            var exterior = true;
-            var ringIndex = 0;
-            foreach (var ring in poly.EnumerateArray())
+            var line = reader.ReadLine();
+            Assert.NotNull(line);
+            var fields = line.Split('\t');
+            var code = fields[0];
+            Assert.Equal(code, item.GetProperty("dicofre").GetString());
+            Assert.Equal(fields[1], item.GetProperty("freguesia").GetString());
+            Assert.Equal(fields[2], item.GetProperty("concelho").GetString());
+            Assert.Equal(fields[3], item.GetProperty("distrito").GetString());
+
+            // Use the service for the full export. HTTP samples above exercise routing and content type.
+            var result = service.GetParishGeometry(code);
+            Assert.NotNull(result);
+            var feature = JsonSerializer.SerializeToElement(result, JsonSerializerOptions.Web);
+            Assert.Equal(code, feature.GetProperty("id").GetString());
+            Assert.Equal("Feature", feature.GetProperty("type").GetString());
+            var properties = feature.GetProperty("properties");
+            Assert.Equal("CAOP2025", properties.GetProperty("dataset").GetString());
+            foreach (var field in item.EnumerateObject())
+                Assert.Equal(field.Value.GetString(), properties.GetProperty(field.Name).GetString());
+
+            var geometry = feature.GetProperty("geometry");
+            var source = wkt.Read(fields[6]);
+            Assert.Equal("MultiPolygon", geometry.GetProperty("type").GetString());
+            var components = geometry.GetProperty("coordinates");
+            Assert.Equal(source.NumGeometries, components.GetArrayLength());
+            var index = 0;
+            foreach (var component in components.EnumerateArray())
             {
-                var coords = (exterior ? source.Shell : source.Holes[ringIndex - 1]).Coordinates;
-                ringIndex++;
-                var points = ring.EnumerateArray().ToArray();
-                Assert.Equal(coords.Length, points.Length);
-                Assert.Equal(points[0].GetRawText(), points[^1].GetRawText());
-                double area = 0;
-                for (var i = 1; i < points.Length; i++)
+                var polygon = (Polygon)source.GetGeometryN(index++);
+                Assert.Equal(polygon.NumInteriorRings + 1, component.GetArrayLength());
+                parts++;
+                holes += polygon.NumInteriorRings;
+                var ringIndex = 0;
+                foreach (var ring in component.EnumerateArray())
                 {
-                    var p = points[i-1];
-                    var q = points[i];
-                    var sourcePoint = coords[coords[1].Y == points[1][0].GetDouble() &&
-                        coords[1].X == points[1][1].GetDouble() ? i : coords.Length - 1 - i];
-                    Assert.Equal(sourcePoint.Y, q[0].GetDouble());
-                    Assert.Equal(sourcePoint.X, q[1].GetDouble());
-                    Assert.InRange(q[0].GetDouble(), -9.7, -6.0);
-                    Assert.InRange(q[1].GetDouble(), 36.8, 42.3);
-                    area += p[0].GetDouble() * q[1].GetDouble() - q[0].GetDouble() * p[1].GetDouble();
+                    var original = ringIndex == 0 ? polygon.Shell : polygon.Holes[ringIndex - 1];
+                    AssertRing(code, ring, original.Coordinates, ringIndex == 0);
+                    vertices += ring.GetArrayLength();
+                    ringIndex++;
                 }
-                Assert.Equal(exterior, area > 0);
-                exterior = false;
             }
         }
+        Assert.Null(reader.ReadLine());
+        Assert.Equal((3392, 5, 3234522), (parts, holes, vertices));
+    }
+
+    private static void AssertRing(string code, JsonElement ring, Coordinate[] source, bool exterior)
+    {
+        Assert.Equal(source.Length, ring.GetArrayLength());
+        Assert.True(source.Length >= 4);
+        Assert.Equal(ring[0].GetRawText(), ring[source.Length - 1].GetRawText());
+        var forward = true;
+        var backward = true;
+        double area = 0, lastX = 0, lastY = 0;
+        var i = 0;
+        foreach (var point in ring.EnumerateArray())
+        {
+            double x = point[0].GetDouble(), y = point[1].GetDouble();
+            if (point.GetArrayLength() != 2 || x is < -9.7 or > -6 || y is < 36.8 or > 42.3)
+                Assert.Fail($"Unexpected position for {code} at vertex {i}.");
+            forward &= source[i].Y == x && source[i].X == y;
+            backward &= source[^(i + 1)].Y == x && source[^(i + 1)].X == y;
+            area += lastX * y - x * lastY;
+            lastX = x;
+            lastY = y;
+            i++;
+        }
+        Assert.True(forward || backward, $"Vertex mismatch for {code}.");
+        Assert.True(exterior ? area > 0 : area < 0, $"Incorrect ring orientation for {code}.");
     }
 }

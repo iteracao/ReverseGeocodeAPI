@@ -2,7 +2,8 @@
   "inputFile": "Continente_CAOP2025.gpkg",
   "inputSha256": "7849fb97c77cac65b54d5047b47ecbce8cdfe7e20118dfae794c45f61158211c",
   "output": {
-    "tsvGz": "freguesias.tsv.gz"
+    "tsvGz": "freguesias.tsv.gz",
+    "sha256": "31b3ce824ae0eefc2ddc7beedb432eec53fc657473fee7ebd7d9c2b92ea581bd"
   },
   "layer": {
     "name": "cont_freguesias",

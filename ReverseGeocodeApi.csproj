@@ -4,7 +4,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**;publish\**;App_Data\**;Logs\**;2027\**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**;publish\**;App_Data\**;Logs\**;2027\**;scripts\**</DefaultItemExcludes>
     <Product>ReverseGeocodeAPI Local</Product>
     <Version>1.0.0</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
@@ -22,7 +22,6 @@
 
   <ItemGroup>
     <Folder Include="Controllers\" />
-    <Folder Include="Data\CAOP2025\" />
     <Folder Include="Services\" />
   </ItemGroup>
 
@@ -55,7 +54,7 @@
   </Target>
 
   <ItemGroup>
-    <None Update="Data\CAOP2025\freguesias.tsv.gz">
+    <None Update="Data\**\*.tsv;Data\**\*.tsv.gz">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>

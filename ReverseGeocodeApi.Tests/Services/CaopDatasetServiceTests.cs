@@ -1,3 +1,6 @@
+using System.IO.Compression;
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using ReverseGeocodeApi.Models;
@@ -5,94 +8,167 @@ using ReverseGeocodeApi.Services;
 
 namespace ReverseGeocodeApi.Tests.Services;
 
-public sealed class CaopDatasetServiceTests
+public sealed class CaopDatasetServiceTests : IDisposable
 {
-    private readonly ITestOutputHelper _output;
+    private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("caop-test-");
+    private const string Header = "DICOFRE\tFREGUESIA\tCONCELHO\tDISTRITO\tAREA_HA\tDESCRICAO\tWKT_4326";
+    private const string Polygon = "POLYGON ((40 -9,40 -8,41 -8,41 -9,40 -9))";
+    private const string First = "060334\tFirst\tCity\tDistrict\t10.5\tFirst\t" + Polygon;
+    private const string Second = "0603FA\tSecond\tCity\tDistrict\t12.5\tSecond\tPOLYGON ((41 -9,41 -8,42 -8,42 -9,41 -9))";
+    private const string TwoRows = Header + "\n" + First + "\n" + Second;
+    private string Metadata => Path.Combine(_root.FullName, "fixture", "metadata.json");
 
-    public CaopDatasetServiceTests(ITestOutputHelper output)
+    public void Dispose() => _root.Delete(true);
+
+    private CaopDatasetService Service(string order = "LatLon", string file = "freguesias.tsv") =>
+        new(Options.Create(new CaopOptions
+        {
+            DataRoot = _root.FullName, ActiveDataset = "fixture", CoordinateOrder = order, TsvFile = file
+        }), NullLogger<CaopDatasetService>.Instance);
+
+    private void WriteDataset(string text, int rows = 2, bool gzip = false)
     {
-        _output = output;
+        var folder = _root.CreateSubdirectory("fixture");
+        var name = gzip ? "freguesias.tsv.gz" : "freguesias.tsv";
+        var path = Path.Combine(folder.FullName, name);
+        if (gzip)
+        {
+            using var stream = new GZipStream(File.Create(path), CompressionLevel.Optimal);
+            stream.Write(Encoding.UTF8.GetBytes(text));
+        }
+        else File.WriteAllText(path, text);
+
+        File.WriteAllText(Metadata, JsonSerializer.Serialize(new
+        {
+            inputFile = "Continente_fixture.gpkg",
+            srs = new { targetEpsg = 4326 },
+            createdAtUtc = "2026-03-05T00:00:00Z",
+            counts = new { featuresSeen = rows, rowsWritten = rows, skippedNoGeom = 0, skippedBadGeom = 0 },
+            output = new Dictionary<string, string> { [gzip ? "tsvGz" : "tsv"] = name }
+        }));
     }
 
-    [Fact]
-    public void ReverseGeocode_OutsidePortugalBounds_ReturnsNull_WithoutLoadingDataset()
+    private static void AssertUnavailable(CaopDatasetService service)
     {
-        var root = CreateTempRoot();
-        var service = CreateService(root, new CaopOptions
-        {
-            ActiveDataset = "CAOP2025",
-            DataRoot = root,
-            TsvFile = "freguesias.tsv",
-            MetadataFile = "metadata.json",
-            CoordinateOrder = "LatLon"
-        });
-
-        var result = service.ReverseGeocode(51.5, -0.12);
-
-        _output.WriteLine($"Outside precheck result: {(result is null ? "null" : "match")}, IsLoaded={service.IsLoaded}");
-        Assert.Null(result);
+        Assert.Throws<InvalidDataException>(() => service.GetActiveDatasetInfo());
         Assert.False(service.IsLoaded);
+        Assert.Equal(0, service.LoadedRecordCount);
+        Assert.Null(service.LoadedDatasetCreatedAtUtc);
     }
 
     [Fact]
-    public void GetActiveOrLoad_MissingDatasetFolder_ThrowsDirectoryNotFound()
+    public void OutsidePortugal_DoesNotLoadMissingEdition()
     {
-        var root = CreateTempRoot();
-        var service = CreateService(root, new CaopOptions
-        {
-            ActiveDataset = "MISSING",
-            DataRoot = root,
-            TsvFile = "freguesias.tsv",
-            MetadataFile = "metadata.json",
-            CoordinateOrder = "LatLon"
-        });
+        var service = Service();
+        Assert.Null(service.ReverseGeocode(51.5, -0.12));
+        Assert.False(service.IsLoaded);
+        AssertUnavailable(service);
+    }
 
-        Assert.Throws<DirectoryNotFoundException>(() => service.GetActiveDatasetInfo());
-        _output.WriteLine("Missing dataset folder throws DirectoryNotFoundException (expected).");
+    [Theory]
+    [InlineData("0603FA", "060334")]
+    [InlineData("0603FA", "0603fa")]
+    [InlineData("0603FA", "603FA")]
+    [InlineData("Second", " First ")]
+    [InlineData("Second", " ")]
+    [InlineData("City", "Other")]
+    [InlineData("District", "Other")]
+    [InlineData("12.5", "")]
+    [InlineData("12.5", "unknown")]
+    [InlineData("12.5", "NaN")]
+    [InlineData("12.5", "Infinity")]
+    [InlineData("12.5", "0")]
+    [InlineData("12.5", "-1")]
+    [InlineData("12.5", "12,5")]
+    [InlineData("12.5", "12\t5")]
+    [InlineData("12.5\t", "")]
+    public void InvalidSecondRow_RejectsWholeEdition(string before, string after)
+    {
+        WriteDataset(Header + "\n" + First + "\n" + Second.Replace(before, after));
+        AssertUnavailable(Service());
+    }
+
+    [Theory]
+    [InlineData("bad WKT")]
+    [InlineData(Polygon + " trailing text")]
+    [InlineData(Polygon + " " + Polygon)]
+    [InlineData("SRID=3857;" + Polygon)]
+    [InlineData("POLYGON ((40 -9,41 -8,NaN -8,40 -9))")]
+    [InlineData("POLYGON EMPTY")]
+    [InlineData("MULTIPOLYGON EMPTY")]
+    [InlineData("POINT (40 -8)")]
+    [InlineData("POLYGON ((40 -9,41 -8,41 -9,40 -8,40 -9))")]
+    [InlineData("POLYGON ((40 -9,41 -8,40 -8,41 -9))")]
+    [InlineData("POLYGON ((40 -9,41 -8,44 -8,40 -9))")]
+    [InlineData("POLYGON ((-9 40,-8 40,-8 41,-9 40))")]
+    public void InvalidGeometry_IsRejected(string wkt)
+    {
+        WriteDataset(Header + "\n" + First.Replace(Polygon, wkt), 1);
+        AssertUnavailable(Service());
+    }
+
+    [Theory]
+    [InlineData("DICOFRE", "OTHER")]
+    [InlineData("WKT_4326", "WKT_3857")]
+    [InlineData(Second, "\n" + Second)]
+    [InlineData("\n" + Second, "")]
+    [InlineData("\n" + Second, "\n" + Second + "\n060335\tThird\tCity\tDistrict\t3\tThird\t" + Polygon)]
+    public void InvalidStructureOrCount_IsRejected(string before, string after)
+    {
+        WriteDataset(TwoRows.Replace(before, after));
+        AssertUnavailable(Service());
+    }
+
+    [Theory]
+    [InlineData("Continente_fixture", "Continente_other")]
+    [InlineData("freguesias.tsv", "different.tsv")]
+    [InlineData("4326", "3857")]
+    [InlineData("featuresSeen\":2", "featuresSeen\":3")]
+    [InlineData("skippedNoGeom\":0", "skippedNoGeom\":1")]
+    [InlineData("skippedBadGeom\":0", "skippedBadGeom\":1")]
+    [InlineData("\"srs\":", "\"layer\":{\"name\":\"other\",\"geomType\":\"wkbMultiPolygon\"},\"srs\":")]
+    [InlineData("\"srs\":", "\"inputSha256\":\"wrong\",\"srs\":")]
+    [InlineData("\"srs\":", "\"srs\":{},\"srs\":")]
+    [InlineData("createdAtUtc", "missing")]
+    [InlineData("00:00:00Z", "00:00:00")]
+    [InlineData("\"tsv\":", "\"sha256\":\"bad\",\"tsv\":")]
+    [InlineData("\"tsv\":", "\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"tsv\":")]
+    public void InconsistentMetadata_IsRejected(string before, string after)
+    {
+        WriteDataset(TwoRows);
+        File.WriteAllText(Metadata, File.ReadAllText(Metadata).Replace(before, after));
+        AssertUnavailable(Service());
+    }
+
+    [Theory]
+    [InlineData("crc")]
+    [InlineData("truncated")]
+    public void DamagedGzip_IsRejectedEvenWithoutHash(string fault)
+    {
+        WriteDataset(TwoRows, gzip: true);
+        var path = Path.Combine(_root.FullName, "fixture", "freguesias.tsv.gz");
+        var data = File.ReadAllBytes(path);
+        if (fault == "crc") data[^8] ^= 1;
+        else data = data[..^8];
+        File.WriteAllBytes(path, data);
+        AssertUnavailable(Service(file: "freguesias.tsv.gz"));
     }
 
     [Fact]
-    public void ReverseGeocode_LatLonCoordinateOrder_ResolvesExpectedRecord()
+    public void FailedLoad_NeverServesPartialResults_AndCanRecover()
     {
-        var root = CreateTempRoot();
-        CreateDataset(root, "CAOP2025", "freguesias.tsv", "POLYGON ((40 -8.5, 40.3 -8.5, 40.3 -8.3, 40 -8.3, 40 -8.5))");
-
-        var service = CreateService(root, new CaopOptions
-        {
-            ActiveDataset = "CAOP2025",
-            DataRoot = root,
-            TsvFile = "freguesias.tsv",
-            MetadataFile = "metadata.json",
-            CoordinateOrder = "LatLon"
-        });
-
-        var result = service.ReverseGeocode(40.2, -8.4);
-
-        _output.WriteLine($"LatLon result dicofre={result?.Dicofre}, freguesia={result?.Freguesia}");
-        Assert.NotNull(result);
-        Assert.Equal("060334", result!.Dicofre);
-    }
-
-    [Fact]
-    public void ReverseGeocode_LonLatCoordinateOrder_ResolvesExpectedRecord()
-    {
-        var root = CreateTempRoot();
-        CreateDataset(root, "CAOP2025", "freguesias.tsv", "POLYGON ((-8.5 40, -8.3 40, -8.3 40.3, -8.5 40.3, -8.5 40))");
-
-        var service = CreateService(root, new CaopOptions
-        {
-            ActiveDataset = "CAOP2025",
-            DataRoot = root,
-            TsvFile = "freguesias.tsv",
-            MetadataFile = "metadata.json",
-            CoordinateOrder = "LonLat"
-        });
-
-        var result = service.ReverseGeocode(40.2, -8.4);
-
-        _output.WriteLine($"LonLat result dicofre={result?.Dicofre}, freguesia={result?.Freguesia}");
-        Assert.NotNull(result);
-        Assert.Equal("060334", result!.Dicofre);
+        var service = Service();
+        WriteDataset(Header + "\n" + First);
+        Assert.Throws<InvalidDataException>(() => service.GetParishGeometry("060334"));
+        Assert.Throws<InvalidDataException>(() => service.ListParishes());
+        Assert.Throws<InvalidDataException>(() => service.ReverseGeocode(40.5, -8.5));
+        WriteDataset(TwoRows);
+        File.Delete(Metadata);
+        AssertUnavailable(service);
+        WriteDataset(TwoRows);
+        Assert.Equal("060334", service.ReverseGeocode(40.5, -8.5)?.Dicofre);
+        Assert.Equal("0603FA", service.GetParishGeometry("0603FA")?.Id);
+        Assert.Equal(2, service.LoadedRecordCount);
     }
 
     [Theory]
@@ -100,9 +176,8 @@ public sealed class CaopDatasetServiceTests
     [InlineData("LonLat", "POLYGON ((-9 40,-8 40,-8 41,-9 41,-9 40),(-8.8 40.2,-8.8 40.4,-8.6 40.4,-8.6 40.2,-8.8 40.2))")]
     public void Geometry_PreservesPolygonHolesAndOriginalLookup(string order, string wkt)
     {
-        var root = CreateTempRoot();
-        CreateDataset(root, "fixture", "freguesias.tsv", wkt);
-        var service = CreateService(root, new CaopOptions { ActiveDataset = "fixture", DataRoot = root, CoordinateOrder = order });
+        WriteDataset(Header + "\n" + First.Replace(Polygon, wkt), 1);
+        var service = Service(order);
         var feature = service.GetParishGeometry("060334");
         Assert.NotNull(feature);
         Assert.Equal("fixture", feature.Properties.Dataset);
@@ -112,28 +187,5 @@ public sealed class CaopDatasetServiceTests
         Assert.Equal(new double[] { -9, 40 }, rings[0].First());
         Assert.Null(service.ReverseGeocode(40.3, -8.7));
         Assert.Equal("060334", service.ReverseGeocode(40, -9)?.Dicofre);
-    }
-
-    private static CaopDatasetService CreateService(string root, CaopOptions options)
-    {
-        Directory.CreateDirectory(root);
-        return new CaopDatasetService(Options.Create(options), NullLogger<CaopDatasetService>.Instance);
-    }
-
-    private static void CreateDataset(string root, string datasetName, string tsvFile, string polygonWkt)
-    {
-        var datasetDir = Path.Combine(root, datasetName);
-        Directory.CreateDirectory(datasetDir);
-
-        var header = "DICOFRE\tFREGUESIA\tCONCELHO\tDISTRITO\tAREA_HA\tDESCRICAO\tWKT_4326";
-        var row = $"060334\tUnião das freguesias de Coimbra (Sé Nova, Santa Cruz, Almedina e São Bartolomeu)\tCoimbra\tCoimbra\t833.48\tCoimbra (Sé Nova, Santa Cruz, Almedina e São Bartolomeu)\t{polygonWkt}";
-        File.WriteAllText(Path.Combine(datasetDir, tsvFile), header + Environment.NewLine + row);
-    }
-
-    private static string CreateTempRoot()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "ReverseGeocodeApi.Tests", "Caop", Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        return root;
     }
 }

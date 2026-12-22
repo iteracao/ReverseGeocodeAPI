@@ -36,9 +36,9 @@ Both target `net10.0`. Maintain the existing controllers, Problem Details, stand
   supported for other exports. Verify with a known point after changing exports.
 - The mainland precheck runs before loading data. The index narrows candidates,
   then `Covers` includes polygon boundaries. Source order resolves ties.
-- Malformed rows and unreadable WKT are logged and skipped. A successful load
-  alone does not establish completeness. Compare the loaded count with
-  `counts.rowsWritten` and inspect the warnings.
+- The loader publishes the spatial index and DICOFRE dictionary together only
+  after validating the metadata, export, geometry and record count. Any invalid
+  row rejects the edition. Both indexes reference the same parish records.
 - `GET /health` reads current state without warming up the index. Restart the
   service after changing editions and verify the edition and record count.
 

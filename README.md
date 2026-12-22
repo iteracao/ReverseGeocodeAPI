@@ -110,7 +110,9 @@ Example HTTP 200 response from the bundled dataset
 Keep `dicofre` as a string. Codes may start with zero or contain letters,
 such as `0302FA`. Allow full official names, which can exceed 50 characters.
 `areaHa` is the area in hectares. `datasetCreatedAtUtc` describes when the
-export was built and can be null when metadata is missing.
+export was built. If the active edition fails validation, queries that need
+it return `500 internal_error`. Health remains available with `loaded: false`
+and zero records until a complete load succeeds.
 
 ### Dataset discovery and health
 

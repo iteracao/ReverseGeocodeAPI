@@ -207,7 +207,7 @@ public sealed class ReverseGeocodeController : ControllerBase
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public IActionResult GetParishGeometry([FromRoute] string dicofre)
     {
-        if (!System.Text.RegularExpressions.Regex.IsMatch(dicofre, @"\A[0-9]{4}[0-9A-Z]{2}\z"))
+        if (!FreguesiaRecord.IsValidCode(dicofre))
             return _problemFactory.CreateActionResult(HttpContext, StatusCodes.Status400BadRequest,
                 "Invalid DICOFRE", "Expected a six-character DICOFRE code.", "api", "invalid_dicofre");
 

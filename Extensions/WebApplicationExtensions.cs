@@ -92,6 +92,14 @@ public static class WebApplicationExtensions
             apiBranch.UseRateLimiter();
             apiBranch.UseMiddleware<BasicClientTokenMiddleware>();
             apiBranch.UseMiddleware<PostAuthClientRateLimitMiddleware>();
+            apiBranch.Use(async (ctx, next) =>
+            {
+                try { await next(); }
+                catch (InvalidDataException) when (!ctx.Response.HasStarted)
+                {
+                    await InternalError(ctx).ExecuteAsync(ctx);
+                }
+            });
         });
 
         app.UseAuthorization();
@@ -124,18 +132,17 @@ public static class WebApplicationExtensions
             });
         });
 
-        app.MapMethods("/error", new[] { "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS" }, (HttpContext ctx) =>
-        {
-            var problemFactory = ctx.RequestServices.GetRequiredService<ProblemFactory>();
-            return problemFactory.CreateResult(
-                ctx,
-                StatusCodes.Status500InternalServerError,
-                "Unexpected error",
-                "An unexpected error occurred while processing the request.",
-                "platform",
-                "internal_error");
-        });
+        app.MapMethods("/error", new[] { "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS" }, InternalError);
 
         return app;
     }
+
+    private static IResult InternalError(HttpContext ctx) =>
+        ctx.RequestServices.GetRequiredService<ProblemFactory>().CreateResult(
+            ctx,
+            StatusCodes.Status500InternalServerError,
+            "Unexpected error",
+            "An unexpected error occurred while processing the request.",
+            "platform",
+            "internal_error");
 }
