@@ -94,6 +94,10 @@ public static class ServiceCollectionExtensions
                 options.IncludeXmlComments(xmlPath);
             }
 
+            options.UseAllOfToExtendReferenceSchemas();
+            options.SchemaFilter<ParishSchemaFilter>();
+            options.OperationFilter<ResponseContentTypeFilter>();
+
             options.AddSecurityDefinition("Basic", new OpenApiSecurityScheme
             {
                 Type = SecuritySchemeType.Http,

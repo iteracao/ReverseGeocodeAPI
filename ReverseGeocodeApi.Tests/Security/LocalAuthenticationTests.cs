@@ -198,17 +198,52 @@ public sealed class LocalAuthenticationTests
     }
 
     [Fact]
-    public async Task SwaggerInDevelopmentDocumentsTheDependencyError()
+    public async Task SwaggerMatchesResponseFormatsForAllApiRoutes()
     {
-        await using var app = await StartAsync(null, null, "Development");
+        await using var app = await StartAsync(Email, Token, "Development");
         using var client = Client(app);
         using var document = JsonDocument.Parse(await client.GetStringAsync("/swagger/v1/swagger.json", Ct));
         var paths = document.RootElement.GetProperty("paths");
         foreach (var route in ProtectedRoutes)
         {
             var template = route.Replace("060225", "{dicofre}");
-            Assert.True(paths.GetProperty(template).GetProperty("get").GetProperty("responses").TryGetProperty("424", out _));
+            var operation = paths.GetProperty(template).GetProperty("get");
+            Assert.False(string.IsNullOrWhiteSpace(operation.GetProperty("summary").GetString()));
+            var responses = operation.GetProperty("responses");
+            foreach (var status in new[] { "200", "401", "424", "429" })
+                Assert.True(responses.TryGetProperty(status, out _));
+
+            var successType = route.EndsWith("/geometry", StringComparison.Ordinal)
+                ? "application/geo+json" : "application/json";
+            foreach (var response in responses.EnumerateObject())
+            {
+                var media = Assert.Single(response.Value.GetProperty("content").EnumerateObject());
+                Assert.Equal(response.Name == "200" ? successType : "application/problem+json", media.Name);
+            }
         }
+    }
+
+    [Fact]
+    public async Task SwaggerDescribesParishFieldsAndShowsAClosedGeoJsonRing()
+    {
+        await using var app = await StartAsync(null, null, "Development");
+        using var client = Client(app);
+        using var document = JsonDocument.Parse(await client.GetStringAsync("/swagger/v1/swagger.json", Ct));
+        var schemas = document.RootElement.GetProperty("components").GetProperty("schemas");
+        foreach (var name in new[] { "ParishListResponse", "ParishInfo", "ParishFeature", "ParishProperties", "ParishGeometry" })
+        {
+            foreach (var field in schemas.GetProperty(name).GetProperty("properties").EnumerateObject())
+                Assert.False(string.IsNullOrWhiteSpace(field.Value.GetProperty("description").GetString()));
+        }
+
+        var example = schemas.GetProperty("ParishFeature").GetProperty("example");
+        Assert.Equal("Feature", example.GetProperty("type").GetString());
+        var geometry = example.GetProperty("geometry");
+        Assert.Equal("Polygon", geometry.GetProperty("type").GetString());
+        var ring = geometry.GetProperty("coordinates")[0].EnumerateArray().ToArray();
+        Assert.True(ring.Length >= 4);
+        Assert.Equal(ring[0].GetRawText(), ring[^1].GetRawText());
+        Assert.All(ring, point => Assert.Equal(2, point.GetArrayLength()));
     }
 
     [Fact]

@@ -39,12 +39,12 @@ public sealed class ReverseGeocodeController : ControllerBase
     /// <param name="lat">Required latitude in decimal degrees from -90 to 90. Example 40.3479.</param>
     /// <param name="lon">Required longitude in decimal degrees from -180 to 180. Example -8.5941.</param>
     /// <returns>The matched administrative division for the supplied coordinates.</returns>
-    /// <response code="200">Coordinates were resolved successfully.</response>
-    /// <response code="400">Invalid input. Returns Problem Details with category <c>api</c> and code <c>missing_lat</c>, <c>missing_lon</c>, <c>invalid_lat_range</c> or <c>invalid_lon_range</c>.</response>
-    /// <response code="401">Missing or invalid API credentials. Returns Problem Details with category <c>platform</c>.</response>
-    /// <response code="404">No mainland parish matched. Returns Problem Details with category <c>api</c> and code <c>outside_portugal</c>.</response>
-    /// <response code="424">Technical credentials were missing or invalid at startup.</response>
-    /// <response code="429">API rate limit exceeded. Returns Problem Details with category <c>platform</c>.</response>
+    /// <response code="200">Matched parish, administrative names and area in hectares.</response>
+    /// <response code="400">Missing or invalid coordinates (missing_lat, missing_lon, invalid_lat_range, invalid_lon_range).</response>
+    /// <response code="401">Missing or invalid Basic credentials.</response>
+    /// <response code="404">No mainland parish matched (outside_portugal).</response>
+    /// <response code="424">Technical credentials unavailable at startup (auth_not_configured).</response>
+    /// <response code="429">IP or client limit exceeded. Retry after 60 seconds.</response>
     [HttpGet("reverse-geocode")]
     [ProducesResponseType(typeof(ReverseGeocodeResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
@@ -150,10 +150,10 @@ public sealed class ReverseGeocodeController : ControllerBase
     /// Lists the active dataset and the datasets available under the configured data root.
     /// </summary>
     /// <returns>Active edition, creation timestamp and available folders. The first request loads the active edition into memory.</returns>
-    /// <response code="200">Dataset information was returned successfully.</response>
-    /// <response code="401">Missing or invalid API credentials. Returns Problem Details with category <c>platform</c>.</response>
-    /// <response code="424">Technical credentials were missing or invalid at startup.</response>
-    /// <response code="429">API rate limit exceeded. Returns Problem Details with category <c>platform</c>.</response>
+    /// <response code="200">Active edition, export timestamp and available folders.</response>
+    /// <response code="401">Missing or invalid Basic credentials.</response>
+    /// <response code="424">Technical credentials unavailable at startup (auth_not_configured).</response>
+    /// <response code="429">IP or client limit exceeded. Retry after 60 seconds.</response>
     [HttpGet("datasets")]
     [ProducesResponseType(typeof(DatasetListResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -178,6 +178,10 @@ public sealed class ReverseGeocodeController : ControllerBase
     }
 
     /// <summary>Lists all parishes of the active CAOP edition with their municipality and district.</summary>
+    /// <response code="200">Parish count, codes and administrative names.</response>
+    /// <response code="401">Missing or invalid Basic credentials.</response>
+    /// <response code="424">Technical credentials unavailable at startup (auth_not_configured).</response>
+    /// <response code="429">IP or client limit exceeded. Retry after 60 seconds.</response>
     [HttpGet("parishes")]
     [ProducesResponseType(typeof(ParishListResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
@@ -186,7 +190,13 @@ public sealed class ReverseGeocodeController : ControllerBase
     public IActionResult ListParishes() => Ok(_service.ListParishes());
 
     /// <summary>Returns the complete parish boundary as a GeoJSON Feature in WGS 84 longitude, latitude order.</summary>
-    /// <param name="dicofre">Six-character parish code including leading zeroes, for example 060225 or 0302FA.</param>
+    /// <param name="dicofre">Four digits followed by two digits or uppercase letters, e.g. 060225 or 0302FA.</param>
+    /// <response code="200">GeoJSON Feature with a Polygon or MultiPolygon. The example boundary is fictional.</response>
+    /// <response code="400">Invalid code format (invalid_dicofre).</response>
+    /// <response code="401">Missing or invalid Basic credentials.</response>
+    /// <response code="404">Code absent from this edition (parish_not_found).</response>
+    /// <response code="424">Technical credentials unavailable at startup (auth_not_configured).</response>
+    /// <response code="429">IP or client limit exceeded. Retry after 60 seconds.</response>
     [HttpGet("parishes/{dicofre}/geometry")]
     [Produces("application/geo+json")]
     [ProducesResponseType(typeof(ParishFeature), StatusCodes.Status200OK)]
