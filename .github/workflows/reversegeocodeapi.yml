@@ -1,60 +1,65 @@
-name: Build and deploy .NET Core application to Web App reversegeocodeapi
+name: ReverseGeocodeAPI Local
 
 on:
+  push:
+    branches: [feature/local-from-v1.0.9]
+  pull_request:
+    branches: [feature/local-from-v1.0.9]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 env:
-  AZURE_WEBAPP_NAME: reversegeocodeapi
-  AZURE_WEBAPP_PACKAGE_PATH: ./publish
   CONFIGURATION: Release
   DOTNET_CORE_VERSION: 10.0.x
   SOLUTION_PATH: ./ReverseGeocodeApi.sln
-  PROJECT_PATH: ./ReverseGeocodeApi.csproj
 
 jobs:
   build:
     runs-on: windows-latest
-
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Setup .NET SDK
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_CORE_VERSION }}
 
       - name: Restore
-        run: dotnet restore "${{ env.SOLUTION_PATH }}"
+        run: dotnet restore "${{ env.SOLUTION_PATH }}" -p:NuGetAuditMode=all -warnaserror
 
       - name: Build
-        run: dotnet build "${{ env.SOLUTION_PATH }}" --configuration ${{ env.CONFIGURATION }} --no-restore
+        run: dotnet build "${{ env.SOLUTION_PATH }}" --configuration ${{ env.CONFIGURATION }} --no-restore -warnaserror
 
       - name: Test
         run: dotnet test "${{ env.SOLUTION_PATH }}" --configuration ${{ env.CONFIGURATION }} --no-build
 
-      - name: Publish
-        run: dotnet publish "${{ env.PROJECT_PATH }}" --configuration ${{ env.CONFIGURATION }} --no-build --output "${{ env.AZURE_WEBAPP_PACKAGE_PATH }}"
+      - name: Audit direct and transitive dependencies
+        shell: pwsh
+        run: |
+          foreach ($check in '--vulnerable','--deprecated') {
+            $raw = dotnet list $env:SOLUTION_PATH package $check --include-transitive --no-restore --format json
+            if ($LASTEXITCODE) { throw "NuGet audit failed ($check)." }
+            $report = $raw | ConvertFrom-Json
+            if (!$report.projects -or $report.problems) { throw 'Incomplete NuGet audit.' }
+            foreach ($target in $report.projects.frameworks) {
+              if ($target.topLevelPackages -or $target.transitivePackages) { throw "Review dependencies ($check)." }
+            }
+          }
 
-      - name: Publish artifacts
-        uses: actions/upload-artifact@v4
+      - name: Package Windows x64
+        if: github.event_name != 'pull_request'
+        shell: pwsh
+        run: ./scripts/package.ps1
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
         with:
-          name: webapp
-          path: ${{ env.AZURE_WEBAPP_PACKAGE_PATH }}
-
-  deploy:
-    runs-on: windows-latest
-    needs: build
-
-    steps:
-      - name: Download artifact from build job
-        uses: actions/download-artifact@v4
-        with:
-          name: webapp
-          path: ${{ env.AZURE_WEBAPP_PACKAGE_PATH }}
-
-      - name: Deploy to Azure Web App
-        uses: azure/webapps-deploy@v3
-        with:
-          app-name: ${{ env.AZURE_WEBAPP_NAME }}
-          publish-profile: ${{ secrets.REVERSEGEOCODEAPI_9D34 }}
-          package: ${{ env.AZURE_WEBAPP_PACKAGE_PATH }}
+          name: ReverseGeocodeAPI-Local-win-x64
+          path: |
+            artifacts/local/*.zip
+            artifacts/local/*.zip.sha256
+          if-no-files-found: error
+          compression-level: 0

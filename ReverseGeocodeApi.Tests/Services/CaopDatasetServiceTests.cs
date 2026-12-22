@@ -95,6 +95,25 @@ public sealed class CaopDatasetServiceTests
         Assert.Equal("060334", result!.Dicofre);
     }
 
+    [Theory]
+    [InlineData("LatLon", "POLYGON ((40 -9,40 -8,41 -8,41 -9,40 -9),(40.2 -8.8,40.4 -8.8,40.4 -8.6,40.2 -8.6,40.2 -8.8))")]
+    [InlineData("LonLat", "POLYGON ((-9 40,-8 40,-8 41,-9 41,-9 40),(-8.8 40.2,-8.8 40.4,-8.6 40.4,-8.6 40.2,-8.8 40.2))")]
+    public void Geometry_PreservesPolygonHolesAndOriginalLookup(string order, string wkt)
+    {
+        var root = CreateTempRoot();
+        CreateDataset(root, "fixture", "freguesias.tsv", wkt);
+        var service = CreateService(root, new CaopOptions { ActiveDataset = "fixture", DataRoot = root, CoordinateOrder = order });
+        var feature = service.GetParishGeometry("060334");
+        Assert.NotNull(feature);
+        Assert.Equal("fixture", feature.Properties.Dataset);
+        Assert.Equal("Polygon", feature.Geometry.Type);
+        var rings = Assert.IsAssignableFrom<IEnumerable<IEnumerable<double[]>>>(feature.Geometry.Coordinates).ToArray();
+        Assert.Equal(2, rings.Length);
+        Assert.Equal(new double[] { -9, 40 }, rings[0].First());
+        Assert.Null(service.ReverseGeocode(40.3, -8.7));
+        Assert.Equal("060334", service.ReverseGeocode(40, -9)?.Dicofre);
+    }
+
     private static CaopDatasetService CreateService(string root, CaopOptions options)
     {
         Directory.CreateDirectory(root);

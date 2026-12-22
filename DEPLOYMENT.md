@@ -1,71 +1,27 @@
-# Deploy Reverse Geocode API on .NET 10
-
-This guide covers the existing service with Google and Microsoft sign-in,
-HTTP Basic API access and SQLite. See the [API reference](README.md) for
-requests and responses.
-
-The [Cloud 1.0.9 checkpoint](RELEASE_NOTES.md) is identified by the Git tag
-`v1.0.9`. Creating or fetching this tag does not deploy the application.
-The Azure workflow requires a separate manual run.
+# Install ReverseGeocodeAPI Local on .NET 10
 
 ## 1. Prepare the host
 
 - Build with the .NET 10 SDK. Install the latest serviced ASP.NET Core 10
   runtime on the host. For IIS, install the .NET 10 Hosting Bundle.
-- For Azure App Service, verify the runtime stack supports .NET 10 before
-  switching traffic. The repository workflow builds a framework-dependent app.
-- Configure a public HTTPS origin and a valid certificate. For IIS, use a
-  dedicated application pool with No Managed Code, Integrated mode and
-  anonymous access to the application. ASP.NET Core handles authentication.
+- Use Windows x64 for the supplied IIS package. Install IIS before the Hosting Bundle. Keep the generated `web.config` and use a dedicated application pool with No Managed Code, Integrated mode and anonymous access. Disable IIS Basic and Windows authentication so that ASP.NET Core can handle the Basic header. Use a valid HTTPS binding and restrict access to authorized networks at the host.
+
 - Behind a reverse proxy, verify that the application sees the original HTTPS
   scheme, client address and path base. The pipeline processes forwarded
-  addresses and protocols from trusted proxies. Check callback URLs and IP
+  addresses and protocols from trusted proxies. Check IP
   rate limits through the real proxy.
 - Set `ASPNETCORE_ENVIRONMENT=Production` on the deployed host. Swagger and
   the developer exception page are enabled only in Development.
 
-## Authentication
+## 2. Configure the technical identity
 
-Register the following callbacks with the respective identity providers.
-Use the externally visible HTTPS origin and include any application path base.
+Extract to a clean application directory. In the installed `appsettings.json`, fill in `Authentication:Email` and `Authentication:Token`. Use a valid technical email and a non-empty GUID generated outside the API. The distributed settings are empty. Keep source-controlled settings empty and restrict access to installed secrets. The process needs read access to application files and the CAOP data.
 
-| Provider | Callback | Environment variables |
-| --- | --- | --- |
-| Google | `/signin-google` | `Authentication__Google__ClientId`, `Authentication__Google__ClientSecret` |
-| Microsoft | `/signin-microsoft` | `Authentication__Microsoft__ClientId`, `Authentication__Microsoft__ClientSecret` |
+The standard optional `appsettings.{Environment}.json` overrides base values. Environment variables `Authentication__Email` and `Authentication__Token` override JSON. No external configuration path is required. Recycle the pool after rotating credentials.
 
-All four values are required at startup. `Authentication__Microsoft__TenantId`
-defaults to `common`. Select the tenant that matches the app registration.
-For local development the HTTPS profile uses `https://localhost:7099`.
-The application handles the subsequent portal redirect at `/auth/callback`.
+An unavailable identity leaves the process running. Protected requests return `424 auth_not_configured` until both settings are valid at startup. With a configured identity, missing or incorrect Basic credentials return 401. The public `/health` endpoint reports CAOP state independently of authentication.
 
-Use host settings or a secret store. Keep real credentials out of tracked
-files and deployment archives. `appsettings.Development.json` is ignored by
-Git and excluded from build and publish output.
-
-## 2. Preserve operational data
-
-| Path | Access | Contents |
-| --- | --- | --- |
-| `Data/CAOP2025/` | Read | `freguesias.tsv.gz` and `metadata.json` |
-| `wwwroot/` | Read | Portal pages, scripts, styles and icons |
-| `Logs/` | Read and write | Serilog daily files with a default limit of 30 files |
-| `App_Data/` or `HOME/data/` | Read and write | `clienttokens.db`, SQLite sidecar files and `keys/` |
-
-When the process has a non-empty `HOME` environment variable, the application
-uses the `data` subdirectory there. Otherwise it uses `App_Data` under the
-content root. Check the actual service identity and effective path.
-
-Back up the SQLite database consistently, including any pending WAL changes.
-Keep the Data Protection key ring with the backup and restrict access to both.
-The key ring is required to recover existing protected tokens and cookies.
-Preserve the application name `ReverseGeocodeApi` and the key directory when
-moving hosts. Use a separate data directory for staging.
-
-Logs may include email addresses, coordinates and resolved locations. Limit
-access and apply the organization's retention policy. Earlier builds could
-include token values in per-client rate-limit warnings. Review access to
-historical logs and revoke affected tokens if exposure is confirmed.
+The application creates `Logs` at startup. If the root is read-only, pre-create `Logs` and grant Modify to the dedicated pool identity only on that subdirectory. Verify daily `Logs/api-*.log` output and the default retention of 30 files. Keep logs and installed settings outside any redistribution.
 
 ## 3. Build and package
 
@@ -77,13 +33,10 @@ dotnet build ReverseGeocodeApi.sln -c Release --no-restore
 dotnet test ReverseGeocodeApi.sln -c Release --no-build
 dotnet list ReverseGeocodeApi.sln package --vulnerable --include-transitive --no-restore
 dotnet list ReverseGeocodeApi.sln package --deprecated --include-transitive --no-restore
-dotnet publish ReverseGeocodeApi.csproj -c Release --no-build -o ./publish
+pwsh -NoProfile -File ./scripts/package.ps1
 ```
 
-Use a fresh output directory for each release. Confirm the application
-binaries, `appsettings.json`, CAOP files and portal assets are present.
-Keep development settings, tests, operational data, logs and previous build
-directories outside the package.
+Packaging uses PowerShell 7.4 or newer. The script publishes a framework-dependent Windows x64 ZIP and SHA-256 file under `artifacts/local`. It validates empty credentials, the IIS handler, the version and the supplied CAOP export. Verify the SHA-256 against a trusted copy before extracting. CI validates pull requests and packages pushes on the Local branch. There is no deployment step.
 
 ### IIS and Kestrel
 
@@ -92,48 +45,18 @@ generated `web.config`. For Kestrel, configure an HTTPS endpoint or a trusted
 TLS-terminating proxy, set the working directory to the deployment folder and
 start `dotnet ReverseGeocodeApi.dll` under the service identity.
 
-### Azure App Service
-
-The [GitHub Actions workflow](.github/workflows/reversegeocodeapi.yml) runs
-manually via `workflow_dispatch`. It restores, builds, tests, packages the
-web project and deploys to the configured Azure Web App using a repository
-secret. Confirm the selected ref, destination, credentials, runtime stack
-and persistent storage before starting the workflow. The deploy job follows
-a successful build.
-
 ## 4. Verify the deployment
 
-- [ ] `GET /health` returns 200. Before the first data query, `starting` and
-      zero records are expected. The first lookup loads the CAOP index into
-      memory and takes longer than subsequent requests.
-- [ ] Anonymous `GET /` and `GET /tokens.html` redirect to the login page.
-      `GET /login.html` and `GET /legal.html` render with their assets.
-- [ ] Both providers complete sign-in and redirect to the credentials page.
-      Retrieve or issue a token for a test user. Confirm sign-out works.
-- [ ] With an authenticated session, `GET /auth/antiforgery-token` succeeds.
-      Requests to `POST /auth/client-token` and `POST /logout` without a
-      valid `X-CSRF-TOKEN` return 400.
-- [ ] Missing, invalid and revoked Basic credentials return 401.
-- [ ] Authenticated `GET /api/v1/datasets` names the approved edition.
-      After loading, verify `GET /health` reports `loaded: true` and the
-      expected count, 3,049 for the included CAOP 2025 export.
-- [ ] `GET /api/v1/reverse-geocode?lat=40.3479&lon=-8.5941` with valid
-      credentials returns `060225` for Cantanhede on CAOP 2025. Missing or
-      out-of-range values return 400. An uncovered point returns 404.
-- [ ] Check the logs for skipped rows, configuration errors or failed writes.
-      Verify that Swagger is unavailable in Production.
+- [ ] Verify public `GET /health` before the first data query. Expect HTTP 200, `starting` and zero records.
+- [ ] Verify Basic authentication and the `401` challenge. With blank settings, expect `424` instead.
+- [ ] Query `/api/v1/datasets` and compare the active edition with `Caop:ActiveDataset`.
+- [ ] Confirm `ok` and 3,049 loaded records for CAOP 2025. Verify the [reference lookup](README.md), the parish list and the GeoJSON boundary for `060225`.
+- [ ] Open `/` without signing in. Check that the technical email and examples appear. In Production, verify that the configured GUID is absent from the HTML and the copy button is hidden.
+- [ ] Confirm Swagger is unavailable in Production. Verify access via HTTPS without external authentication or database services.
 - [ ] In a controlled test, confirm 429 and `Retry-After: 60` when a fixed
       one-minute window exceeds 300 requests per IP or 100 per client.
       Check that no API token appears in rate-limit warnings.
 
 ## 5. Roll back
 
-Retain the previous application, runtime requirements, configuration and
-approved CAOP edition. If validation fails, stop new traffic, restore the
-previous release and its configuration, and verify storage paths before
-restarting. Restore the database and matching keys only when necessary,
-accounting for tokens issued or revoked since the backup. Repeat the checks
-above before returning traffic.
-
-Contact [Iteração](mailto:info@iteracao.pt) with the failing route, status,
-timestamp and trace ID. Omit credentials and personal data.
+Retain the previous application, runtime requirements, protected configuration and approved CAOP edition. Stop traffic and the pool before selecting a replacement. Restore the previous directory and configuration if verification fails. Restart and repeat the acceptance checks before restoring traffic.

@@ -1,353 +1,93 @@
 (function () {
-    function parseProblem(response) {
-        var fallback = "HTTP " + response.status;
-        var contentType = (response.headers.get("content-type") || "").toLowerCase();
+    "use strict";
 
-        if (contentType.indexOf("application/problem+json") >= 0 || contentType.indexOf("application/json") >= 0) {
-            return response.json()
-                .then(function (p) {
-                    return {
-                        detail: (p && (p.detail || p.title || fallback) || fallback).toString(),
-                        code: (p && p.code ? p.code : "").toString(),
-                        category: (p && p.category ? p.category : "").toString()
-                    };
-                })
-                .catch(function () {
-                    return { detail: fallback, code: "", category: "" };
-                });
-        }
-
-        return response.text()
-            .then(function (t) {
-                var text = (t || "").trim();
-                return { detail: text || fallback, code: "", category: "" };
-            })
-            .catch(function () {
-                return { detail: fallback, code: "", category: "" };
-            });
+    function $(id) {
+        return document.getElementById(id);
     }
 
-    function initLoginPage() {
-        var authStatus = document.getElementById("authStatus");
-        if (!authStatus) {
+    function setStatus(text, kind) {
+        var el = $("status");
+        if (!el) {
             return;
         }
 
-        function setAuthStatus(message) {
-            if (!message) {
-                authStatus.classList.remove("visible");
-                authStatus.textContent = "";
-                return;
-            }
-
-            authStatus.textContent = message;
-            authStatus.classList.add("visible");
-        }
-
-        var googleBtn = document.getElementById("googleSignInBtn");
-        if (googleBtn) {
-            googleBtn.addEventListener("click", function () {
-                window.location.href = "auth/google";
-            });
-        }
-
-        var microsoftBtn = document.getElementById("microsoftSignInBtn");
-        if (microsoftBtn) {
-            microsoftBtn.addEventListener("click", function () {
-                window.location.href = "auth/microsoft";
-            });
-        }
-
-        fetch("auth/me", { credentials: "include" })
-            .then(function (response) {
-                if (response.ok) {
-                    location.replace("tokens.html");
-                    return null;
-                }
-
-                if (response.status === 401) {
-                    return null;
-                }
-
-                return parseProblem(response).then(function (problem) {
-                    setAuthStatus("Unable to verify current session: " + problem.detail);
-                    return null;
-                });
-            })
-            .catch(function () {
-                setAuthStatus("Unable to verify current session due to a network error.");
-            });
+        el.textContent = text;
+        el.classList.remove("status-neutral", "status-ok", "status-warn", "status-bad");
+        var cls = kind === "ok"
+            ? "status-ok"
+            : kind === "bad"
+                ? "status-bad"
+                : kind === "warn"
+                    ? "status-warn"
+                    : "status-neutral";
+        el.classList.add(cls);
     }
 
-    function initTokensPage() {
-        function $(id) {
-            return document.getElementById(id);
-        }
+    function updateExamples() {
+        var appBasePath = new URL(".", window.location.href).pathname.replace(/\/$/, "");
+        var base = window.location.origin + appBasePath;
+        var url = base + "/api/v1/reverse-geocode?lat=40.3479&lon=-8.5941";
+        var responseExample = JSON.stringify({
+            dataset: "CAOP2025",
+            datasetCreatedAtUtc: "2026-03-05T14:27:35.1782843Z",
+            dicofre: "060225",
+            freguesia: "Cantanhede",
+            concelho: "Cantanhede",
+            distrito: "Coimbra",
+            areaHa: 4176.01,
+            descricao: "Cantanhede"
+        }, null, 2);
 
-        var statusEl = $("status");
-        if (!statusEl) {
-            return;
-        }
+        $("curl").textContent =
+            "Replace <email> with the technical email.\n\n" +
+            "Linux / macOS\n\n" +
+            "curl --user '<email>' '" + url + "'\n\n" +
+            "Windows (PowerShell 7 or later)\n\n" +
+            "Invoke-RestMethod -Uri '" + url + "' -Authentication Basic -Credential (Get-Credential)";
 
-        var csrfToken = "";
+        $("respOk").textContent =
+            "HTTP/1.1 200 OK\n" +
+            "Content-Type: application/json; charset=utf-8\n\n" +
+            responseExample;
 
-        function setStatus(text, kind) {
-            var el = $("status");
-            if (!el) {
-                return;
-            }
+        $("respErr").textContent =
+            "Selected error fields\n\n401 Unauthorized\n" +
+            "Content-Type: application/problem+json\n" +
+            "{\n" +
+            "  \"title\": \"Unauthorized\",\n" +
+            "  \"status\": 401,\n" +
+            "  \"detail\": \"Authorization header is missing or not using Basic authentication.\",\n" +
+            "  \"category\": \"platform\",\n" +
+            "  \"code\": \"auth_missing_header\",\n" +
+            "  \"traceId\": \"00-...\"\n" +
+            "}\n\n" +
+            "404 Not Found\n" +
+            "Content-Type: application/problem+json\n" +
+            "{\n" +
+            "  \"title\": \"No match found\",\n" +
+            "  \"status\": 404,\n" +
+            "  \"detail\": \"No Portuguese administrative area was found for the supplied coordinates.\",\n" +
+            "  \"category\": \"api\",\n" +
+            "  \"code\": \"outside_portugal\",\n" +
+            "  \"traceId\": \"00-...\"\n" +
+            "}\n\n" +
+            "429 Too Many Requests\n" +
+            "Content-Type: application/problem+json\n" +
+            "{\n" +
+            "  \"title\": \"Too many requests\",\n" +
+            "  \"status\": 429,\n" +
+            "  \"detail\": \"Per-client rate limit exceeded. Please retry later.\",\n" +
+            "  \"category\": \"platform\",\n" +
+            "  \"code\": \"rate_limit_client_exceeded\",\n" +
+            "  \"traceId\": \"00-...\"\n" +
+            "}";
+    }
 
-            el.textContent = text;
-            el.classList.remove("status-neutral", "status-ok", "status-warn", "status-bad");
-            var cls = kind === "ok"
-                ? "status-ok"
-                : kind === "bad"
-                    ? "status-bad"
-                    : kind === "warn"
-                        ? "status-warn"
-                        : "status-neutral";
-            el.classList.add(cls);
-        }
+    updateExamples();
 
-        function setBusyState(isBusy) {
-            var status = $("status");
-            var generate = $("generate");
-            if (status) {
-                status.setAttribute("aria-busy", isBusy ? "true" : "false");
-            }
-
-            if (generate) {
-                generate.setAttribute("aria-busy", isBusy ? "true" : "false");
-            }
-        }
-
-        function updateExamples() {
-            var appBasePath = new URL(".", window.location.href).pathname.replace(/\/$/, "");
-            var base = window.location.origin + appBasePath;
-            var url = base + "/api/v1/reverse-geocode?lat=40.3479&lon=-8.5941";
-            var responseExample = JSON.stringify({
-                dataset: "CAOP2025",
-                datasetCreatedAtUtc: "2026-03-05T14:27:35.1782843Z",
-                dicofre: "060225",
-                freguesia: "Cantanhede",
-                concelho: "Cantanhede",
-                distrito: "Coimbra",
-                areaHa: 4176.01,
-                descricao: "Cantanhede"
-            }, null, 2);
-
-            $("curl").textContent =
-                "Replace you@example.com with your account email.\n\n" +
-                "Linux / macOS\n\n" +
-                "curl --user 'you@example.com' '" + url + "'\n\n" +
-                "Windows (PowerShell 7 or later)\n\n" +
-                "Invoke-RestMethod -Uri '" + url + "' -Authentication Basic -Credential (Get-Credential)";
-
-            $("respOk").textContent =
-                "HTTP/1.1 200 OK\n" +
-                "Content-Type: application/json; charset=utf-8\n\n" +
-                responseExample;
-
-            $("respErr").textContent =
-                "Selected error fields\n\n401 Unauthorized\n" +
-                "Content-Type: application/problem+json\n" +
-                "{\n" +
-                "  \"title\": \"Unauthorized\",\n" +
-                "  \"status\": 401,\n" +
-                "  \"detail\": \"Authorization header is missing or not using Basic authentication.\",\n" +
-                "  \"category\": \"platform\",\n" +
-                "  \"code\": \"auth_missing_header\",\n" +
-                "  \"traceId\": \"00-...\"\n" +
-                "}\n\n" +
-                "404 Not Found\n" +
-                "Content-Type: application/problem+json\n" +
-                "{\n" +
-                "  \"title\": \"No match found\",\n" +
-                "  \"status\": 404,\n" +
-                "  \"detail\": \"No Portuguese administrative area was found for the supplied coordinates.\",\n" +
-                "  \"category\": \"api\",\n" +
-                "  \"code\": \"outside_portugal\",\n" +
-                "  \"traceId\": \"00-...\"\n" +
-                "}\n\n" +
-                "429 Too Many Requests\n" +
-                "Content-Type: application/problem+json\n" +
-                "{\n" +
-                "  \"title\": \"Too many requests\",\n" +
-                "  \"status\": 429,\n" +
-                "  \"detail\": \"Per-client rate limit exceeded. Please retry later.\",\n" +
-                "  \"category\": \"platform\",\n" +
-                "  \"code\": \"rate_limit_client_exceeded\",\n" +
-                "  \"traceId\": \"00-...\"\n" +
-                "}";
-        }
-
-        function setTokenUi(email, guid) {
-            $("email").value = email || "";
-            $("token").value = guid || "";
-            $("copyGuid").disabled = !guid;
-
-            if (guid) {
-                $("generate").disabled = true;
-                updateExamples();
-                setStatus("Token already exists", "ok");
-            } else {
-                $("generate").disabled = false;
-                $("curl").textContent = "Generate a token first to see examples.";
-                $("respOk").textContent = "Generate a token first to see examples.";
-                $("respErr").textContent = "Generate a token first to see examples.";
-                setStatus("Authenticated (generate a token whenever you need)", "ok");
-            }
-        }
-
-        function loadMe() {
-            return fetch("auth/me", { credentials: "include" }).then(function (r) {
-                if (r.status === 200) {
-                    return r.json();
-                }
-
-                if (r.status === 401) {
-                    location.href = "login.html";
-                    return null;
-                }
-
-                return parseProblem(r).then(function (problem) {
-                    var suffix = problem.code ? (" (" + problem.code + ")") : "";
-                    throw new Error("Unable to load user profile: " + problem.detail + suffix);
-                });
-            });
-        }
-
-        function getExistingToken() {
-            return fetch("auth/client-token", { credentials: "include" }).then(function (r) {
-                if (!r.ok) {
-                    return null;
-                }
-
-                return r.json();
-            });
-        }
-
-        function loadCsrfToken() {
-            return fetch("auth/antiforgery-token", { credentials: "include" }).then(function (r) {
-                if (!r.ok) {
-                    return parseProblem(r).then(function (problem) {
-                        var suffix = problem.code ? (" (" + problem.code + ")") : "";
-                        throw new Error(problem.detail + suffix);
-                    });
-                }
-
-                return r.json().then(function (data) {
-                    var token = (data && data.requestToken ? data.requestToken : "").trim();
-                    if (!token) {
-                        throw new Error("Missing antiforgery token.");
-                    }
-
-                    csrfToken = token;
-                });
-            });
-        }
-
-        function generateToken() {
-            var preflight = csrfToken ? Promise.resolve() : loadCsrfToken();
-            return preflight.then(function () {
-                return fetch("auth/client-token", {
-                    method: "POST",
-                    credentials: "include",
-                    headers: {
-                        "X-CSRF-TOKEN": csrfToken
-                    }
-                }).then(function (r) {
-                    if (!r.ok) {
-                        return parseProblem(r).then(function (problem) {
-                            var suffix = problem.code ? (" (" + problem.code + ")") : "";
-                            throw new Error(problem.detail + suffix);
-                        });
-                    }
-
-                    return r.json();
-                });
-            });
-        }
-
-        function doLogout() {
-            var preflight = csrfToken ? Promise.resolve() : loadCsrfToken();
-            return preflight
-                .then(function () {
-                    return fetch("logout", {
-                        method: "POST",
-                        credentials: "include",
-                        headers: {
-                            "X-CSRF-TOKEN": csrfToken
-                        }
-                    });
-                })
-                .then(function (r) {
-                    if (!r.ok) {
-                        return parseProblem(r).then(function (problem) {
-                            var suffix = problem.code ? (" (" + problem.code + ")") : "";
-                            throw new Error(problem.detail + suffix);
-                        });
-                    }
-
-                    location.href = "login.html";
-                });
-        }
-
-        var logoutBtn = $("logoutBtn");
-        if (logoutBtn) {
-            logoutBtn.addEventListener("click", function () {
-                logoutBtn.disabled = true;
-                setStatus("Signing out...", "warn");
-                doLogout()
-                    .catch(function (e) {
-                        var message = e && e.message ? e.message : "Unable to sign out.";
-                        setStatus("Logout error: " + message, "bad");
-                        logoutBtn.disabled = false;
-                    });
-            });
-        }
-
-        $("generate").addEventListener("click", function () {
-            $("generate").disabled = true;
-            setBusyState(true);
-            setStatus("Generating token...", "warn");
-
-            generateToken()
-                .then(function (tok) {
-                    var email = tok.email || $("email").value || "";
-                    var guid = tok.clientToken || "";
-
-                    $("email").value = email;
-                    $("token").value = guid;
-                    $("copyGuid").disabled = !guid;
-
-                    if (guid) {
-                        updateExamples();
-                        setStatus("Token generated", "ok");
-                        $("generate").disabled = true;
-                        setBusyState(false);
-                    } else {
-                        setStatus("Invalid response", "bad");
-                        $("generate").disabled = false;
-                        setBusyState(false);
-                    }
-                })
-                .catch(function (e) {
-                    setStatus("Error generating token: " + (e && e.message ? e.message : "unknown"), "bad");
-                    $("token").value = "";
-                    $("copyGuid").disabled = true;
-                    $("curl").textContent = "Unable to generate token.";
-                    $("respOk").textContent = "";
-                    $("respErr").textContent = "";
-                    $("generate").disabled = false;
-                    setBusyState(false);
-                });
-        });
-
-        $("token").addEventListener("click", function () {
-            $("token").select();
-        });
-
+    if ($("token").value) {
+        $("copyGuid").hidden = false;
+        $("copyGuid").disabled = false;
         $("copyGuid").addEventListener("click", function () {
             var guid = ($("token").value || "").trim();
             if (!guid) {
@@ -362,53 +102,5 @@
                     setStatus("Unable to copy", "bad");
                 });
         });
-
-        setStatus("Loading...", "neutral");
-        setBusyState(true);
-        loadMe()
-            .then(function (me) {
-                if (!me) {
-                    setBusyState(false);
-                    return;
-                }
-
-                return loadCsrfToken().then(function () {
-                    $("email").value = me.email || "";
-                    $("token").value = "";
-                    $("copyGuid").disabled = true;
-
-                    return getExistingToken().then(function (existing) {
-                        if (existing && existing.hasToken && existing.clientToken) {
-                            setTokenUi(existing.email || me.email, existing.clientToken);
-                        } else {
-                            setTokenUi(me.email, "");
-                        }
-                        setBusyState(false);
-                    });
-                });
-            })
-            .catch(function (e) {
-                var message = e && e.message ? e.message : "Unable to initialize credentials page.";
-                setStatus("Initialization error: " + message, "bad");
-                setBusyState(false);
-            });
     }
-
-    function bootstrap() {
-        var body = document.body;
-        if (!body) {
-            return;
-        }
-
-        if (body.classList.contains("login-page")) {
-            initLoginPage();
-            return;
-        }
-
-        if (body.classList.contains("tokens-page")) {
-            initTokensPage();
-        }
-    }
-
-    bootstrap();
 })();

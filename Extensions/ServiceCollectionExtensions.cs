@@ -1,22 +1,14 @@
 using System.Reflection;
 using System.Threading.RateLimiting;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication.Google;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.OpenApi;
 using ReverseGeocodeApi.Models;
-using ReverseGeocodeApi.Pathing;
-using ReverseGeocodeApi.Security;
 
 namespace ReverseGeocodeApi.Extensions;
 
 public static class ServiceCollectionExtensions
 {
-    public static IServiceCollection AddReverseGeocodeServices(
-        this IServiceCollection services,
-        IConfiguration configuration,
-        IWebHostEnvironment environment)
+    public static IServiceCollection AddReverseGeocodeServices(this IServiceCollection services)
     {
         services.AddControllers();
         services.AddSingleton<ProblemFactory>();
@@ -32,109 +24,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<Services.CaopDatasetService>();
         services.AddSingleton<Services.ICaopDatasetService>(sp => sp.GetRequiredService<Services.CaopDatasetService>());
 
-        services.AddOptions<GoogleAuthOptions>()
-            .BindConfiguration("Authentication:Google")
-            .Validate(o => !string.IsNullOrWhiteSpace(o.ClientId), "Authentication:Google:ClientId is required.")
-            .Validate(o => !string.IsNullOrWhiteSpace(o.ClientSecret), "Authentication:Google:ClientSecret is required.")
-            .ValidateOnStart();
-
-        services.AddOptions<MicrosoftAuthOptions>()
-            .BindConfiguration("Authentication:Microsoft")
-            .Validate(o => !string.IsNullOrWhiteSpace(o.ClientId), "Authentication:Microsoft:ClientId is required.")
-            .Validate(o => !string.IsNullOrWhiteSpace(o.ClientSecret), "Authentication:Microsoft:ClientSecret is required.")
-            .ValidateOnStart();
-
-        var googleAuth = configuration.GetSection("Authentication:Google").Get<GoogleAuthOptions>() ?? new();
-        var microsoftAuth = configuration.GetSection("Authentication:Microsoft").Get<MicrosoftAuthOptions>() ?? new();
-        if (string.IsNullOrWhiteSpace(microsoftAuth.TenantId))
-        {
-            microsoftAuth.TenantId = "common";
-        }
-
-        services.AddHttpContextAccessor();
         services.AddMemoryCache();
-        services.AddScoped<IUserContext, HttpUserContext>();
-
-        services
-            .AddAuthentication(options =>
-            {
-                options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-                options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
-            })
-            .AddCookie(CookieAuthenticationDefaults.AuthenticationScheme, options =>
-            {
-                options.LoginPath = "/login.html";
-                options.SlidingExpiration = true;
-                options.ExpireTimeSpan = TimeSpan.FromDays(30);
-                options.Cookie.MaxAge = TimeSpan.FromDays(30);
-                options.Cookie.HttpOnly = true;
-                options.Cookie.SameSite = SameSiteMode.Lax;
-                options.Cookie.SecurePolicy = environment.IsDevelopment()
-                    ? CookieSecurePolicy.SameAsRequest
-                    : CookieSecurePolicy.Always;
-
-                options.Events.OnRedirectToLogin = context =>
-                {
-                    var p = context.Request.Path;
-                    if (p.StartsWithSegments("/api") ||
-                        p.StartsWithSegments("/auth/me") ||
-                        p.StartsWithSegments("/auth/client-token") ||
-                        p.StartsWithSegments("/auth/antiforgery-token"))
-                    {
-                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                        return Task.CompletedTask;
-                    }
-
-                    context.Response.Redirect($"{context.Request.PathBase}/login.html");
-                    return Task.CompletedTask;
-                };
-            })
-            .AddCookie("External", options =>
-            {
-                options.ExpireTimeSpan = TimeSpan.FromMinutes(10);
-                options.Cookie.Name = ".ReverseGeocode.External";
-                options.Cookie.SameSite = SameSiteMode.None;
-                options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
-            })
-            .AddGoogle(options =>
-            {
-                options.ClientId = googleAuth.ClientId;
-                options.ClientSecret = googleAuth.ClientSecret;
-                options.SignInScheme = "External";
-                options.CorrelationCookie.SameSite = SameSiteMode.None;
-                options.CorrelationCookie.SecurePolicy = CookieSecurePolicy.Always;
-                options.Events.OnRedirectToAuthorizationEndpoint = context =>
-                {
-                    context.Response.Redirect(context.RedirectUri + "&prompt=select_account");
-                    return Task.CompletedTask;
-                };
-            })
-            .AddOpenIdConnect("Microsoft", options =>
-            {
-                options.Authority = $"https://login.microsoftonline.com/{microsoftAuth.TenantId}/v2.0";
-                options.ClientId = microsoftAuth.ClientId;
-                options.ClientSecret = microsoftAuth.ClientSecret;
-                options.CallbackPath = "/signin-microsoft";
-                options.ResponseType = "code";
-                options.Scope.Clear();
-                options.Scope.Add("openid");
-                options.Scope.Add("profile");
-                options.Scope.Add("email");
-                options.SignInScheme = "External";
-                options.CorrelationCookie.SameSite = SameSiteMode.None;
-                options.CorrelationCookie.SecurePolicy = CookieSecurePolicy.Always;
-                options.Events.OnRedirectToIdentityProvider = context =>
-                {
-                    context.ProtocolMessage.Prompt = "select_account";
-                    return Task.CompletedTask;
-                };
-            });
-
-        services.AddAuthorization();
-        services.AddAntiforgery(options =>
-        {
-            options.HeaderName = "X-CSRF-TOKEN";
-        });
 
         services.AddRateLimiter(options =>
         {
@@ -181,15 +71,6 @@ public static class ServiceCollectionExtensions
             };
         });
 
-        var keysPath = AppDataPaths.GetKeysPath(environment.ContentRootPath);
-
-        services
-            .AddDataProtection()
-            .PersistKeysToFileSystem(new DirectoryInfo(keysPath))
-            .SetApplicationName("ReverseGeocodeApi");
-
-        services.AddSingleton<IClientTokenStore, SqliteClientTokenStore>();
-
         services.AddEndpointsApiExplorer();
         services.AddSwaggerGen(options =>
         {
@@ -217,7 +98,7 @@ public static class ServiceCollectionExtensions
             {
                 Type = SecuritySchemeType.Http,
                 Scheme = "basic",
-                Description = "Username = account e-mail. Password = generated GUID client token."
+                Description = "Username = configured technical e-mail. Password = configured GUID token."
             });
 
             options.AddSecurityRequirement(document => new OpenApiSecurityRequirement

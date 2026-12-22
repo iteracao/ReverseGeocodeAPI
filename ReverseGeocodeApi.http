@@ -16,7 +16,17 @@ GET {{ReverseGeocodeApi_HostAddress}}/api/v1/reverse-geocode?lat=40.3479&lon=-8.
 Authorization: Basic {{basicCredentials}}
 Accept: application/json
 
-### Missing Basic header returns 401
+### Flat parish list
+GET {{ReverseGeocodeApi_HostAddress}}/api/v1/parishes
+Authorization: Basic {{basicCredentials}}
+Accept: application/json
+
+### Complete parish geometry
+GET {{ReverseGeocodeApi_HostAddress}}/api/v1/parishes/060225/geometry
+Authorization: Basic {{basicCredentials}}
+Accept: application/geo+json
+
+### Missing Basic header returns 401 when configured, otherwise 424
 GET {{ReverseGeocodeApi_HostAddress}}/api/v1/datasets
 
 ### Missing longitude returns 400

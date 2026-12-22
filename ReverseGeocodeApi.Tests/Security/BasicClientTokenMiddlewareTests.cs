@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReverseGeocodeApi.Extensions;
@@ -12,6 +13,8 @@ namespace ReverseGeocodeApi.Tests.Security;
 
 public sealed class BasicClientTokenMiddlewareTests
 {
+    private static readonly string Email = $"{Guid.NewGuid():N}@example.invalid";
+    private static readonly Guid Token = Guid.NewGuid();
     private readonly ITestOutputHelper _output;
 
     public BasicClientTokenMiddlewareTests(ITestOutputHelper output)
@@ -22,11 +25,10 @@ public sealed class BasicClientTokenMiddlewareTests
     [Fact]
     public async Task MissingHeader_Returns401_WithExpectedProblemCode()
     {
-        var store = new StubTokenStore();
         var middleware = CreateMiddleware(_ => Task.CompletedTask);
         var ctx = CreateContext();
 
-        await middleware.InvokeAsync(ctx, store, new ProblemFactory());
+        await middleware.InvokeAsync(ctx, new ProblemFactory());
 
         Assert.Equal(StatusCodes.Status401Unauthorized, ctx.Response.StatusCode);
         var code = await ReadProblemCodeAsync(ctx);
@@ -37,12 +39,11 @@ public sealed class BasicClientTokenMiddlewareTests
     [Fact]
     public async Task BadEncoding_Returns401_WithExpectedProblemCode()
     {
-        var store = new StubTokenStore();
         var middleware = CreateMiddleware(_ => Task.CompletedTask);
         var ctx = CreateContext();
         ctx.Request.Headers.Authorization = "Basic ###notbase64###";
 
-        await middleware.InvokeAsync(ctx, store, new ProblemFactory());
+        await middleware.InvokeAsync(ctx, new ProblemFactory());
 
         Assert.Equal(StatusCodes.Status401Unauthorized, ctx.Response.StatusCode);
         var code = await ReadProblemCodeAsync(ctx);
@@ -53,14 +54,13 @@ public sealed class BasicClientTokenMiddlewareTests
     [Fact]
     public async Task InvalidGuid_Returns401_WithExpectedProblemCode()
     {
-        var store = new StubTokenStore();
         var middleware = CreateMiddleware(_ => Task.CompletedTask);
         var ctx = CreateContext();
 
-        var invalidPair = "user@example.com:not-a-guid";
+        var invalidPair = $"{Email}:not-a-guid";
         ctx.Request.Headers.Authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(invalidPair));
 
-        await middleware.InvokeAsync(ctx, store, new ProblemFactory());
+        await middleware.InvokeAsync(ctx, new ProblemFactory());
 
         Assert.Equal(StatusCodes.Status401Unauthorized, ctx.Response.StatusCode);
         var code = await ReadProblemCodeAsync(ctx);
@@ -71,7 +71,6 @@ public sealed class BasicClientTokenMiddlewareTests
     [Fact]
     public async Task ValidCredentials_SetsUserAndCallsNext()
     {
-        var store = new StubTokenStore { IsValidResult = true };
         var nextCalled = false;
         var middleware = CreateMiddleware(_ =>
         {
@@ -80,16 +79,13 @@ public sealed class BasicClientTokenMiddlewareTests
         });
 
         var ctx = CreateContext();
-        var guid = Guid.NewGuid();
-        var pair = $"user@example.com:{guid}";
+        var pair = $"{Email.ToUpperInvariant()}:{Token:B}";
         ctx.Request.Headers.Authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes(pair));
 
-        await middleware.InvokeAsync(ctx, store, new ProblemFactory());
-        _output.WriteLine($"Next called: {nextCalled}, Email: {ctx.User.FindFirstValue(ClaimTypes.Email)}, TouchCalled: {store.TouchCalled}");
+        await middleware.InvokeAsync(ctx, new ProblemFactory());
 
         Assert.True(nextCalled);
-        Assert.Equal("user@example.com", ctx.User.FindFirstValue(ClaimTypes.Email));
-        Assert.True(store.TouchCalled);
+        Assert.Equal(Email, ctx.User.FindFirstValue(ClaimTypes.Email));
     }
 
     [Fact]
@@ -100,15 +96,14 @@ public sealed class BasicClientTokenMiddlewareTests
         var problems = new ProblemFactory();
         var limiter = new PostAuthClientRateLimitMiddleware(_ => Task.CompletedTask, logger, cache);
         var middleware = CreateMiddleware(ctx => limiter.InvokeAsync(ctx, problems));
-        var store = new StubTokenStore { IsValidResult = true };
-        var token = Guid.NewGuid();
-        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes($"user@example.com:{token}"));
+        var token = Token;
+        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Email}:{token}"));
 
         for (var i = 1; i <= 101; i++)
         {
             var ctx = CreateContext();
             ctx.Request.Headers.Authorization = "Basic " + encoded;
-            await middleware.InvokeAsync(ctx, store, problems);
+            await middleware.InvokeAsync(ctx, problems);
             Assert.DoesNotContain(ctx.User.Claims, claim => claim.Value.Contains(token.ToString()));
             var key = Assert.IsType<string>(ctx.Items[HttpContextItemKeys.ApiRateLimitKey]);
             Assert.DoesNotContain(token.ToString(), key);
@@ -142,7 +137,11 @@ public sealed class BasicClientTokenMiddlewareTests
         return new BasicClientTokenMiddleware(
             next,
             NullLogger<BasicClientTokenMiddleware>.Instance,
-            new MemoryCache(new MemoryCacheOptions()));
+            new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Authentication:Email"] = Email,
+                ["Authentication:Token"] = Token.ToString()
+            }).Build());
     }
 
     private static DefaultHttpContext CreateContext()
@@ -164,28 +163,21 @@ public sealed class BasicClientTokenMiddlewareTests
         return doc.RootElement.GetProperty("code").GetString();
     }
 
-    private sealed class StubTokenStore : IClientTokenStore
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task IncorrectCredentials_KeepOriginalUnauthorizedContract(bool wrongEmail)
     {
-        public bool IsValidResult { get; set; }
-        public bool TouchCalled { get; private set; }
+        var ctx = CreateContext();
+        var email = wrongEmail ? $"{Guid.NewGuid():N}@example.invalid" : Email;
+        var token = wrongEmail ? Token : Guid.NewGuid();
+        ctx.Request.Headers.Authorization = "Basic " + Convert.ToBase64String(Encoding.UTF8.GetBytes($"{email}:{token}"));
+        var middleware = CreateMiddleware(_ => throw new InvalidOperationException());
 
-        public Task<Guid> IssueAsync(string email, CancellationToken ct = default)
-            => Task.FromResult(Guid.NewGuid());
+        await middleware.InvokeAsync(ctx, new ProblemFactory());
 
-        public Task<bool> IsValidAsync(string email, Guid token, CancellationToken ct = default)
-            => Task.FromResult(IsValidResult);
-
-        public Task TouchAsync(string email, Guid token, CancellationToken ct = default)
-        {
-            TouchCalled = true;
-            return Task.CompletedTask;
-        }
-
-        public Task RevokeAsync(string email, Guid token, CancellationToken ct = default)
-            => Task.CompletedTask;
-
-        public Task<Guid?> TryGetAsync(string email, CancellationToken ct = default)
-            => Task.FromResult<Guid?>(null);
+        Assert.Equal(StatusCodes.Status401Unauthorized, ctx.Response.StatusCode);
+        Assert.Equal("auth_invalid_credentials", await ReadProblemCodeAsync(ctx));
+        Assert.Equal("Basic realm=\"ReverseGeocode API\"", ctx.Response.Headers.WWWAuthenticate.ToString());
     }
 }
-

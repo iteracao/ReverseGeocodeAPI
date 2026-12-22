@@ -6,9 +6,8 @@
 
     <title>Reverse Geocode API — Credentials &amp; Client Token</title>
 
-    <meta name="description" content="Manage your Reverse Geocode API client token and access credentials. Authenticate with Google or Microsoft to generate and use your API token." />
+    <meta name="description" content="Test the Reverse Geocode API with sample requests and responses." />
     <meta name="keywords" content="reverse geocode api portugal, caop reverse geocode api, dicofre api portugal, portugal administrative api, freguesia api portugal" />
-    <meta name="author" content="Iteração" />
     <meta name="robots" content="noindex,nofollow" />
     <meta name="theme-color" content="#0b1220" />
 
@@ -22,31 +21,18 @@
 
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Reverse Geocode API — Credentials" />
-    <meta property="og:description" content="Access your Reverse Geocode API credentials and generate your client token." />
+    <meta property="og:description" content="Test the Reverse Geocode API with sample requests and responses." />
     <meta property="og:site_name" content="Reverse Geocode API" />
 
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="Reverse Geocode API Credentials" />
-    <meta name="twitter:description" content="Generate and manage your Reverse Geocode API client token." />
+    <meta name="twitter:description" content="Test the Reverse Geocode API with sample requests and responses." />
 
     <link rel="stylesheet" href="css/portal.css?v={{PORTAL_CSS_VERSION}}" />
-    <script type="application/ld+json">
-        {
-          "@context": "https://schema.org",
-          "@type": "WebPage",
-          "name": "Reverse Geocode API - Credentials and Client Token",
-          "description": "Manage your Reverse Geocode API credentials and client token.",
-          "url": "tokens.html",
-          "publisher": {
-            "@type": "Organization",
-            "name": "Iteração"
-          }
-        }
-    </script>
 </head>
 
 <body class="tokens-page">
-    <a class="skip-link" href="#logoutBtn">Skip to main content</a>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
     <main id="main-content" class="wrap" tabindex="-1">
         <header class="top">
             <div class="brand">
@@ -55,25 +41,22 @@
                     <h1>Reverse Geocode API — Credentials</h1>
                 </div>
             </div>
-
-            <button id="logoutBtn" class="logoutBtn" type="button">Logout</button>
         </header>
 
         <div class="card">
             <div class="grid">
                 <section class="panel">
-                    <h2>User</h2>
+                    <h2>API credentials</h2>
 
                     <div class="label">Email</div>
-                    <input id="email" class="field" readonly value="…" />
+                    <input id="email" class="field" readonly value="{{CLIENT_EMAIL}}" placeholder="Not configured" />
 
                     <div class="label">Client Token (GUID)</div>
-                    <input id="token" class="field mono" readonly value="" placeholder="Not generated yet" />
+                    <input id="token" class="field mono" readonly value="{{CLIENT_TOKEN}}" placeholder="{{TOKEN_PLACEHOLDER}}" />
 
                     <div class="btnRow">
-                        <button id="generate" class="btn primary" type="button">Generate token</button>
-                        <button id="copyGuid" class="btn" type="button" disabled>Copy GUID</button>
-                        <span id="status" class="status status-neutral" role="status" aria-live="polite">Loading…</span>
+                        <button id="copyGuid" class="btn" type="button" hidden disabled>Copy GUID</button>
+                        <span id="status" class="status status-neutral" role="status" aria-live="polite"></span>
                     </div>
                 </section>
 
@@ -82,13 +65,15 @@
 
                     <div class="note">
                         Send <code>Authorization: Basic base64(email:token)</code> over HTTPS.
-                        Use your account email and paste the GUID when prompted for the password.
+                        Use the technical email and paste the GUID when prompted for the password.
                         Keep both the token and the encoded header private.
                     </div>
 
                     <ul class="note">
                         <li><strong>GET /api/v1/reverse-geocode</strong> accepts <code>lat</code> and <code>lon</code> in decimal degrees for mainland Portugal.</li>
                         <li><strong>GET /api/v1/datasets</strong> lists the active and available CAOP editions.</li>
+                        <li><strong>GET /api/v1/parishes</strong> lists the parishes and their DICOFRE codes.</li>
+                        <li><strong>GET /api/v1/parishes/060225/geometry</strong> returns the parish boundary as GeoJSON.</li>
                         <li><strong>GET /health</strong> reports the loading state and record count without credentials.</li>
                     </ul>
                     <div class="note">
@@ -96,16 +81,14 @@
                         per client and 300 per IP per minute. After HTTP 429, wait 60 seconds.
                     </div>
 
-                    <pre id="curl">Generate a token to see examples.</pre>
-                    <pre id="respOk">Generate a token to see examples.</pre>
-                    <pre id="respErr">Generate a token to see examples.</pre>
+                    <pre id="curl"></pre>
+                    <pre id="respOk"></pre>
+                    <pre id="respErr"></pre>
                 </section>
             </div>
 
             <div class="footer">
-                Reverse Geocode API — Credentials &amp; Client Token<br />
-                <a href="legal.html">Terms of Use &amp; Privacy Notice</a><br />
-                Contact: <a href="mailto:info@iteracao.pt">info@iteracao.pt</a>
+                Reverse Geocode API — Credentials &amp; Client Token
             </div>
         </div>
     </main>

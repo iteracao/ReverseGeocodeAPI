@@ -1,11 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
-using System.Security.Claims;
 using System.Text;
-using Microsoft.AspNetCore.Antiforgery;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication.Google;
+using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.HttpOverrides;
 using ReverseGeocodeApi.Security;
 
@@ -43,28 +39,6 @@ public static class WebApplicationExtensions
                     "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; " +
                     "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; " +
                     "style-src 'self'; script-src 'self';";
-            }
-
-            await next();
-        });
-
-        app.Use(async (ctx, next) =>
-        {
-            static bool IsSensitiveNoStorePath(PathString path)
-            {
-                return path.Equals("/") ||
-                       path.Equals("/login") ||
-                       path.Equals("/tokens.html") ||
-                       path.StartsWithSegments("/tokens") ||
-                       path.StartsWithSegments("/auth") ||
-                       path.StartsWithSegments("/logout");
-            }
-
-            if (IsSensitiveNoStorePath(ctx.Request.Path))
-            {
-                ctx.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0";
-                ctx.Response.Headers["Pragma"] = "no-cache";
-                ctx.Response.Headers["Expires"] = "0";
             }
 
             await next();
@@ -116,8 +90,6 @@ public static class WebApplicationExtensions
             }
         });
 
-        app.UseAuthentication();
-
         app.UseWhen(ctx => ctx.Request.Path.StartsWithSegments("/api"), apiBranch =>
         {
             apiBranch.UseRateLimiter();
@@ -127,17 +99,10 @@ public static class WebApplicationExtensions
 
         app.UseAuthorization();
 
-        app.Use(async (ctx, next) =>
-        {
-            if ((ctx.Request.Path.Equals("/tokens.html") || ctx.Request.Path.StartsWithSegments("/tokens")) &&
-                ctx.User?.Identity?.IsAuthenticated != true)
-            {
-                ctx.Response.Redirect($"{ctx.Request.PathBase}/login.html");
-                return;
-            }
-
-            await next();
-        });
+        var pageEmail = HtmlEncoder.Default.Encode(app.Configuration["Authentication:Email"]?.Trim() ?? "");
+        var hasToken = Guid.TryParse(app.Configuration["Authentication:Token"], out var guid) && guid != Guid.Empty;
+        var pageToken = app.Environment.IsDevelopment() && hasToken ? guid.ToString("D") : string.Empty;
+        var tokenPlaceholder = hasToken ? "********" : "Not configured";
 
         app.Use(async (ctx, next) =>
         {
@@ -149,9 +114,7 @@ public static class WebApplicationExtensions
 
             var relativePath = ctx.Request.Path.Value switch
             {
-                "/login.html" => "login.html",
                 "/tokens.html" => "tokens.html",
-                "/legal.html" => "legal.html",
                 _ => null
             };
 
@@ -177,6 +140,14 @@ public static class WebApplicationExtensions
                 .Replace("{{PORTAL_CSS_VERSION}}", cssVersion, StringComparison.Ordinal)
                 .Replace("{{PORTAL_JS_VERSION}}", jsVersion, StringComparison.Ordinal);
 
+            if (relativePath == "tokens.html")
+            {
+                html = html
+                    .Replace("{{CLIENT_TOKEN}}", pageToken, StringComparison.Ordinal)
+                    .Replace("{{TOKEN_PLACEHOLDER}}", tokenPlaceholder, StringComparison.Ordinal)
+                    .Replace("{{CLIENT_EMAIL}}", pageEmail, StringComparison.Ordinal);
+            }
+
             ctx.Response.ContentType = "text/html; charset=utf-8";
             ctx.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0";
             ctx.Response.Headers["Pragma"] = "no-cache";
@@ -190,7 +161,7 @@ public static class WebApplicationExtensions
             await ctx.Response.WriteAsync(html, ctx.RequestAborted);
         });
 
-        // HTML is served only by the portal middleware, after the session check.
+        // HTML is served only by the portal middleware.
         var staticTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
         staticTypes.Mappings.Remove(".html");
         app.UseStaticFiles(new StaticFileOptions
@@ -225,6 +196,14 @@ public static class WebApplicationExtensions
     {
         app.MapControllers();
 
+        app.MapGet("/", (HttpContext ctx) =>
+        {
+            ctx.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
+            ctx.Response.Headers.Pragma = "no-cache";
+            ctx.Response.Headers.Expires = "0";
+            return Results.Redirect($"{ctx.Request.PathBase}/tokens.html");
+        });
+
         app.MapGet("/health", (Services.CaopDatasetService datasetService) =>
         {
             var loaded = datasetService.IsLoaded;
@@ -251,191 +230,6 @@ public static class WebApplicationExtensions
                 "platform",
                 "internal_error");
         });
-
-        app.MapGet("/", (HttpContext http) =>
-        {
-            if (http.User?.Identity?.IsAuthenticated != true)
-                return Results.Redirect($"{http.Request.PathBase}/login.html");
-
-            return Results.Redirect($"{http.Request.PathBase}/tokens.html");
-        });
-
-        app.MapGet("/login", (HttpContext http) =>
-        {
-            http.Response.Redirect($"{http.Request.PathBase}/login.html");
-            return Task.CompletedTask;
-        });
-
-        app.MapGet("/auth/google", async (HttpContext http) =>
-        {
-            await http.ChallengeAsync(GoogleDefaults.AuthenticationScheme,
-                new AuthenticationProperties { RedirectUri = $"{http.Request.PathBase}/auth/callback" });
-        });
-
-        app.MapGet("/auth/microsoft", async (HttpContext http) =>
-        {
-            await http.ChallengeAsync("Microsoft",
-                new AuthenticationProperties { RedirectUri = $"{http.Request.PathBase}/auth/callback" });
-        });
-
-        app.MapGet("/auth/callback", async (HttpContext http) =>
-        {
-            var externalAuth = await http.AuthenticateAsync("External");
-            if (!externalAuth.Succeeded || externalAuth.Principal?.Identity?.IsAuthenticated != true)
-                return Results.Redirect($"{http.Request.PathBase}/login.html");
-
-            var external = externalAuth.Principal;
-
-            var email =
-                external.FindFirstValue(ClaimTypes.Email)
-                ?? external.FindFirstValue("preferred_username")
-                ?? external.FindFirstValue("email")
-                ?? external.FindFirstValue("upn");
-
-            if (string.IsNullOrWhiteSpace(email))
-                return Results.Redirect($"{http.Request.PathBase}/login.html?err=noemail");
-
-            var claims = new List<Claim>
-            {
-                new(ClaimTypes.Name, email),
-                new(ClaimTypes.Email, email)
-            };
-
-            var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
-            await http.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity),
-                new AuthenticationProperties { IsPersistent = true, AllowRefresh = true });
-
-            await http.SignOutAsync("External");
-
-            return Results.Redirect($"{http.Request.PathBase}/tokens.html");
-        });
-
-        app.MapPost("/logout", async (HttpContext http, IAntiforgery antiforgery, ProblemFactory problemFactory) =>
-        {
-            try
-            {
-                await antiforgery.ValidateRequestAsync(http);
-            }
-            catch (AntiforgeryValidationException)
-            {
-                return problemFactory.CreateResult(
-                    http,
-                    StatusCodes.Status400BadRequest,
-                    "Invalid request",
-                    "Invalid antiforgery token.",
-                    "platform",
-                    "csrf_invalid");
-            }
-
-            await http.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-            await http.SignOutAsync("External");
-
-            http.Response.Cookies.Delete(".ReverseGeocode.External");
-
-            return Results.NoContent();
-        }).RequireAuthorization();
-
-        app.MapGet("/auth/me", (HttpContext http, IUserContext userCtx, ProblemFactory problemFactory) =>
-        {
-            if (!userCtx.IsAuthenticated) return Results.Unauthorized();
-            if (string.IsNullOrWhiteSpace(userCtx.Email))
-            {
-                return problemFactory.CreateResult(
-                    http,
-                    StatusCodes.Status500InternalServerError,
-                    "Unexpected error",
-                    "No email claim.",
-                    "platform",
-                    "internal_error");
-            }
-
-            return Results.Ok(new { email = userCtx.Email });
-        }).RequireAuthorization();
-
-        app.MapGet("/auth/client-token", async (HttpContext http, IUserContext userCtx, IClientTokenStore store, ProblemFactory problemFactory) =>
-        {
-            if (!userCtx.IsAuthenticated) return Results.Unauthorized();
-            if (string.IsNullOrWhiteSpace(userCtx.Email))
-            {
-                return problemFactory.CreateResult(
-                    http,
-                    StatusCodes.Status500InternalServerError,
-                    "Unexpected error",
-                    "No email claim.",
-                    "platform",
-                    "internal_error");
-            }
-
-            var token = await store.TryGetAsync(userCtx.Email);
-
-            return Results.Ok(new
-            {
-                email = userCtx.Email,
-                clientToken = token,
-                hasToken = token.HasValue
-            });
-        }).RequireAuthorization();
-
-        app.MapGet("/auth/antiforgery-token", (HttpContext http, IUserContext userCtx, IAntiforgery antiforgery, ProblemFactory problemFactory) =>
-        {
-            if (!userCtx.IsAuthenticated) return Results.Unauthorized();
-
-            var tokens = antiforgery.GetAndStoreTokens(http);
-            if (string.IsNullOrWhiteSpace(tokens.RequestToken))
-            {
-                return problemFactory.CreateResult(
-                    http,
-                    StatusCodes.Status500InternalServerError,
-                    "Unexpected error",
-                    "Unable to create antiforgery token.",
-                    "platform",
-                    "internal_error");
-            }
-
-            return Results.Ok(new
-            {
-                requestToken = tokens.RequestToken
-            });
-        }).RequireAuthorization();
-
-        app.MapPost("/auth/client-token", async (HttpContext http, IUserContext userCtx, IClientTokenStore store, IAntiforgery antiforgery, ProblemFactory problemFactory) =>
-        {
-            try
-            {
-                await antiforgery.ValidateRequestAsync(http);
-            }
-            catch (AntiforgeryValidationException)
-            {
-                return problemFactory.CreateResult(
-                    http,
-                    StatusCodes.Status400BadRequest,
-                    "Invalid request",
-                    "Invalid antiforgery token.",
-                    "platform",
-                    "csrf_invalid");
-            }
-
-            if (!userCtx.IsAuthenticated) return Results.Unauthorized();
-            if (string.IsNullOrWhiteSpace(userCtx.Email))
-            {
-                return problemFactory.CreateResult(
-                    http,
-                    StatusCodes.Status500InternalServerError,
-                    "Unexpected error",
-                    "No email claim.",
-                    "platform",
-                    "internal_error");
-            }
-
-            var token = await store.IssueAsync(userCtx.Email);
-
-            return Results.Ok(new
-            {
-                email = userCtx.Email,
-                clientToken = token,
-                hasToken = true
-            });
-        }).RequireAuthorization();
 
         return app;
     }

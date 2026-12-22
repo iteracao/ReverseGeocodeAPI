@@ -2,7 +2,6 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using ReverseGeocodeApi.Extensions;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace ReverseGeocodeApi.Security;
 
@@ -10,20 +9,44 @@ public sealed class BasicClientTokenMiddleware
 {
     private readonly RequestDelegate _next;
     private readonly ILogger<BasicClientTokenMiddleware> _logger;
-    private readonly IMemoryCache _touchCache;
+    private readonly byte[]? _credentialHash;
 
     public BasicClientTokenMiddleware(
         RequestDelegate next,
         ILogger<BasicClientTokenMiddleware> logger,
-        IMemoryCache touchCache)
+        IConfiguration configuration)
     {
         _next = next;
         _logger = logger;
-        _touchCache = touchCache;
+        // Conventional middleware is constructed once when the pipeline starts.
+        var email = configuration["Authentication:Email"]?.Trim().ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(email) && !email.Contains(':') &&
+            System.Net.Mail.MailAddress.TryCreate(email, out var address) && address.Address == email &&
+            Guid.TryParse(configuration["Authentication:Token"], out var token) && token != Guid.Empty)
+        {
+            _credentialHash = CredentialHash(email, token);
+        }
+        else
+        {
+            _logger.LogWarning("API authentication is unavailable. Check the technical credentials and restart.");
+        }
     }
 
-    public async Task InvokeAsync(HttpContext ctx, IClientTokenStore store, ProblemFactory problemFactory)
+    public async Task InvokeAsync(HttpContext ctx, ProblemFactory problemFactory)
     {
+        if (_credentialHash is null)
+        {
+            await problemFactory.WriteAsync(
+                ctx,
+                StatusCodes.Status424FailedDependency,
+                "Failed dependency",
+                "API authentication is not configured.",
+                "platform",
+                "auth_not_configured",
+                ctx.RequestAborted);
+            return;
+        }
+
         var header = ctx.Request.Headers.Authorization.ToString();
 
         if (string.IsNullOrWhiteSpace(header) || !header.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
@@ -100,8 +123,7 @@ public sealed class BasicClientTokenMiddleware
         if (!Guid.TryParse(guidText, out var guid))
         {
             _logger.LogWarning(
-                "Invalid GUID in Basic auth for {Email} on {Method} {Path}",
-                email,
+                "Invalid GUID in Basic auth on {Method} {Path}",
                 ctx.Request.Method,
                 ctx.Request.Path);
 
@@ -118,13 +140,10 @@ public sealed class BasicClientTokenMiddleware
             return;
         }
 
-        var ok = await store.IsValidAsync(email, guid, ctx.RequestAborted);
-
-        if (!ok)
+        if (!CryptographicOperations.FixedTimeEquals(_credentialHash, CredentialHash(email, guid)))
         {
             _logger.LogWarning(
-                "API authentication failed for {Email} on {Method} {Path}",
-                email,
+                "API authentication failed on {Method} {Path}",
                 ctx.Request.Method,
                 ctx.Request.Path);
 
@@ -144,10 +163,6 @@ public sealed class BasicClientTokenMiddleware
         // Keep the credential out of claims, cache keys and structured log properties.
         var clientKey = $"client:{email}:{Convert.ToHexString(SHA256.HashData(guid.ToByteArray()))}";
         ctx.Items[HttpContextItemKeys.ApiRateLimitKey] = clientKey;
-        if (ShouldTouchTokenToday(clientKey))
-        {
-            await store.TouchAsync(email, guid, ctx.RequestAborted);
-        }
 
         var claims = new List<Claim>
         {
@@ -160,21 +175,13 @@ public sealed class BasicClientTokenMiddleware
         ctx.Items[HttpContextItemKeys.ClientEmail] = email;
 
         _logger.LogInformation(
-            "API authentication succeeded for {Email} on {Method} {Path}",
-            email,
+            "API authentication succeeded on {Method} {Path}",
             ctx.Request.Method,
             ctx.Request.Path);
 
         await _next(ctx);
     }
 
-    private bool ShouldTouchTokenToday(string clientKey)
-    {
-        var cacheKey = $"token-touch:{DateTime.UtcNow:yyyyMMdd}:{clientKey}";
-        if (_touchCache.TryGetValue(cacheKey, out _))
-            return false;
-
-        _touchCache.Set(cacheKey, true, TimeSpan.FromDays(2));
-        return true;
-    }
+    private static byte[] CredentialHash(string email, Guid token) =>
+        SHA256.HashData(Encoding.UTF8.GetBytes($"{email}:{token:D}"));
 }

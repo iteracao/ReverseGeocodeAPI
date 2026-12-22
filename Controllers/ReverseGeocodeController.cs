@@ -4,14 +4,13 @@ using Microsoft.AspNetCore.Mvc;
 using ReverseGeocodeApi.Extensions;
 using ReverseGeocodeApi.Models;
 using ReverseGeocodeApi.Services;
-using ReverseGeocodeApi.Security;
 
 /// <summary>
 /// Provides reverse-geocoding endpoints backed by official CAOP freguesia boundaries.
 /// </summary>
 /// <remarks>
 /// All endpoints under <c>/api/v1</c> require HTTP Basic authentication.
-/// Use the account e-mail address as the Basic username and the generated GUID client token as the Basic password.
+/// Use the configured technical e-mail as the Basic username and the configured GUID token as the Basic password.
 /// Error responses use RFC 7807 Problem Details JSON with <c>category</c> and <c>code</c> extensions.
 /// </remarks>
 [ApiController]
@@ -44,20 +43,21 @@ public sealed class ReverseGeocodeController : ControllerBase
     /// <response code="400">Invalid input. Returns Problem Details with category <c>api</c> and code <c>missing_lat</c>, <c>missing_lon</c>, <c>invalid_lat_range</c> or <c>invalid_lon_range</c>.</response>
     /// <response code="401">Missing or invalid API credentials. Returns Problem Details with category <c>platform</c>.</response>
     /// <response code="404">No mainland parish matched. Returns Problem Details with category <c>api</c> and code <c>outside_portugal</c>.</response>
+    /// <response code="424">Technical credentials were missing or invalid at startup.</response>
     /// <response code="429">API rate limit exceeded. Returns Problem Details with category <c>platform</c>.</response>
     [HttpGet("reverse-geocode")]
     [ProducesResponseType(typeof(ReverseGeocodeResult), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status424FailedDependency)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public IActionResult ReverseGeocode([FromQuery] double? lat, [FromQuery] double? lon)
     {
-        var email = User?.Identity?.Name ?? HttpContext.Items[HttpContextItemKeys.ClientEmail]?.ToString() ?? "anonymous";
 
         if (lat is null)
         {
-            _logger.LogWarning("Missing reverse geocode latitude requested by {Email}", email);
+            _logger.LogWarning("Missing reverse geocode latitude");
             return _problemFactory.CreateActionResult(
                 HttpContext,
                 StatusCodes.Status400BadRequest,
@@ -69,7 +69,7 @@ public sealed class ReverseGeocodeController : ControllerBase
 
         if (lon is null)
         {
-            _logger.LogWarning("Missing reverse geocode longitude requested by {Email}", email);
+            _logger.LogWarning("Missing reverse geocode longitude");
             return _problemFactory.CreateActionResult(
                 HttpContext,
                 StatusCodes.Status400BadRequest,
@@ -81,7 +81,7 @@ public sealed class ReverseGeocodeController : ControllerBase
 
         if (!double.IsFinite(lat.Value))
         {
-            _logger.LogWarning("Non-finite reverse geocode latitude {Latitude} requested by {Email}", lat, email);
+            _logger.LogWarning("Non-finite reverse geocode latitude");
             return _problemFactory.CreateActionResult(
                 HttpContext,
                 StatusCodes.Status400BadRequest,
@@ -93,7 +93,7 @@ public sealed class ReverseGeocodeController : ControllerBase
 
         if (lat is < -90 or > 90)
         {
-            _logger.LogWarning("Invalid reverse geocode latitude {Latitude} requested by {Email}", lat, email);
+            _logger.LogWarning("Invalid reverse geocode latitude");
             return _problemFactory.CreateActionResult(
                 HttpContext,
                 StatusCodes.Status400BadRequest,
@@ -105,7 +105,7 @@ public sealed class ReverseGeocodeController : ControllerBase
 
         if (!double.IsFinite(lon.Value))
         {
-            _logger.LogWarning("Non-finite reverse geocode longitude {Longitude} requested by {Email}", lon, email);
+            _logger.LogWarning("Non-finite reverse geocode longitude");
             return _problemFactory.CreateActionResult(
                 HttpContext,
                 StatusCodes.Status400BadRequest,
@@ -117,7 +117,7 @@ public sealed class ReverseGeocodeController : ControllerBase
 
         if (lon is < -180 or > 180)
         {
-            _logger.LogWarning("Invalid reverse geocode longitude {Longitude} requested by {Email}", lon, email);
+            _logger.LogWarning("Invalid reverse geocode longitude");
             return _problemFactory.CreateActionResult(
                 HttpContext,
                 StatusCodes.Status400BadRequest,
@@ -130,11 +130,7 @@ public sealed class ReverseGeocodeController : ControllerBase
         var result = _service.ReverseGeocode(lat.Value, lon.Value);
         if (result == null)
         {
-            _logger.LogInformation(
-                "Reverse geocode returned no match for lat {Latitude}, lon {Longitude}, requested by {Email}",
-                lat,
-                lon,
-                email);
+            _logger.LogInformation("Reverse geocode returned no match");
 
             return _problemFactory.CreateActionResult(
                 HttpContext,
@@ -145,15 +141,7 @@ public sealed class ReverseGeocodeController : ControllerBase
                 "outside_portugal");
         }
 
-        _logger.LogInformation(
-            "Reverse geocode resolved lat {Latitude}, lon {Longitude} to {Dicofre} ({Freguesia}, {Concelho}, {Distrito}) for {Email}",
-            lat,
-            lon,
-            result.Dicofre,
-            result.Freguesia,
-            result.Concelho,
-            result.Distrito,
-            email);
+        _logger.LogInformation("Reverse geocode resolved using {Dataset}", result.Dataset);
 
         return Ok(result);
     }
@@ -164,20 +152,20 @@ public sealed class ReverseGeocodeController : ControllerBase
     /// <returns>Active edition, creation timestamp and available folders. The first request loads the active edition into memory.</returns>
     /// <response code="200">Dataset information was returned successfully.</response>
     /// <response code="401">Missing or invalid API credentials. Returns Problem Details with category <c>platform</c>.</response>
+    /// <response code="424">Technical credentials were missing or invalid at startup.</response>
     /// <response code="429">API rate limit exceeded. Returns Problem Details with category <c>platform</c>.</response>
     [HttpGet("datasets")]
     [ProducesResponseType(typeof(DatasetListResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status424FailedDependency)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     public IActionResult ListDatasets()
     {
-        var email = User?.Identity?.Name ?? HttpContext.Items[HttpContextItemKeys.ClientEmail]?.ToString() ?? "anonymous";
         var list = _service.ListDatasets();
         var active = _service.GetActiveDatasetInfo();
 
         _logger.LogInformation(
-            "Datasets requested by {Email}. Active dataset: {Dataset}. Available count: {Count}",
-            email,
+            "Active dataset: {Dataset}. Available count: {Count}",
             active.DatasetName,
             list.Count);
 
@@ -187,5 +175,37 @@ public sealed class ReverseGeocodeController : ControllerBase
             ActiveCreatedAtUtc = active.CreatedAtUtc,
             Available = list
         });
+    }
+
+    /// <summary>Lists all parishes of the active CAOP edition with their municipality and district.</summary>
+    [HttpGet("parishes")]
+    [ProducesResponseType(typeof(ParishListResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status424FailedDependency)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public IActionResult ListParishes() => Ok(_service.ListParishes());
+
+    /// <summary>Returns the complete parish boundary as a GeoJSON Feature in WGS 84 longitude, latitude order.</summary>
+    /// <param name="dicofre">Six-character parish code including leading zeroes, for example 060225 or 0302FA.</param>
+    [HttpGet("parishes/{dicofre}/geometry")]
+    [Produces("application/geo+json")]
+    [ProducesResponseType(typeof(ParishFeature), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status424FailedDependency)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+    public IActionResult GetParishGeometry([FromRoute] string dicofre)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(dicofre, @"\A[0-9]{4}[0-9A-Z]{2}\z"))
+            return _problemFactory.CreateActionResult(HttpContext, StatusCodes.Status400BadRequest,
+                "Invalid DICOFRE", "Expected a six-character DICOFRE code.", "api", "invalid_dicofre");
+
+        var feature = _service.GetParishGeometry(dicofre);
+        if (feature is null)
+            return _problemFactory.CreateActionResult(HttpContext, StatusCodes.Status404NotFound,
+                "Parish not found", "The code does not exist in this edition.", "api", "parish_not_found");
+
+        return Ok(feature);
     }
 }

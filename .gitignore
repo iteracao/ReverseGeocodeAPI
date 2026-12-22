@@ -364,6 +364,9 @@ FodyWeavers.xsd
 /App_Data
 /appsettings.Development.json
 /App_Data/clienttokens.db
-/appsettings.Development.json
+/appsettings.Production.json
+/appsettings.Staging.json
+/http-client.env.json
+/http-client.private.env.json
 
 /2027/

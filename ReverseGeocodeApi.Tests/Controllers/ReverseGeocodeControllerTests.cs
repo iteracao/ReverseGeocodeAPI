@@ -117,5 +117,7 @@ public sealed class ReverseGeocodeControllerTests
         public DatasetInfo GetActiveDatasetInfo() => new() { DatasetName = "CAOP2025" };
         public IReadOnlyList<string> ListDatasets() => Array.Empty<string>();
         public ReverseGeocodeResult? ReverseGeocode(double lat, double lon) => null;
+        public ParishListResponse ListParishes() => new("CAOP2025", 0, []);
+        public ParishFeature? GetParishGeometry(string dicofre) => null;
     }
 }

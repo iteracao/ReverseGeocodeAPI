@@ -1,4 +1,4 @@
-﻿namespace ReverseGeocodeApi.Services;
+namespace ReverseGeocodeApi.Services;
 
 using System.Globalization;
 using System.IO.Compression;
@@ -84,6 +84,52 @@ public sealed class CaopDatasetService : ICaopDatasetService
             .Where(n => !string.IsNullOrWhiteSpace(n))
             .OrderBy(n => n, StringComparer.OrdinalIgnoreCase)
             .ToArray()!;
+    }
+
+    public ParishListResponse ListParishes()
+    {
+        var ds = GetActiveOrLoad();
+        return new ParishListResponse(ds.DatasetName, ds.Records.Count,
+            ds.Records.Select(r => new ParishInfo(r.Dicofre, r.Freguesia, r.Concelho, r.Distrito)));
+    }
+
+    public ParishFeature? GetParishGeometry(string dicofre)
+    {
+        var ds = GetActiveOrLoad();
+        var record = ds.Records.FirstOrDefault(r => r.Dicofre == dicofre);
+        if (record is null) return null;
+
+        var properties = new ParishProperties(ds.DatasetName, ds.CreatedAtUtc, record.Dicofre,
+            record.Freguesia, record.Concelho, record.Distrito);
+        object coordinates = record.Geometry switch
+        {
+            Polygon polygon => PolygonCoordinates(polygon),
+            MultiPolygon multi => multi.Geometries.Cast<Polygon>().Select(PolygonCoordinates),
+            _ => throw new InvalidDataException("Expected a polygonal parish boundary.")
+        };
+        return new ParishFeature(record.Dicofre, properties, new ParishGeometry(record.Geometry.GeometryType, coordinates));
+    }
+
+    private IEnumerable<IEnumerable<double[]>> PolygonCoordinates(Polygon polygon)
+    {
+        yield return RingCoordinates(polygon.Shell, exterior: true);
+        foreach (var hole in polygon.Holes)
+            yield return RingCoordinates(hole, exterior: false);
+    }
+
+    private IEnumerable<double[]> RingCoordinates(LinearRing ring, bool exterior)
+    {
+        // Convert only the output. The original geometry and spatial index keep their source axes.
+        var swap = !string.Equals(_options.CoordinateOrder, "LonLat", StringComparison.OrdinalIgnoreCase);
+        var counterClockwise = swap ? !ring.IsCCW : ring.IsCCW;
+        var points = ring.CoordinateSequence;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var index = counterClockwise == exterior ? i : points.Count - 1 - i;
+            var x = points.GetX(index);
+            var y = points.GetY(index);
+            yield return swap ? [y, x] : [x, y];
+        }
     }
 
     public ReverseGeocodeResult? ReverseGeocode(double lat, double lon)
