@@ -28,8 +28,8 @@ try {
     try {
         foreach ($file in Get-ChildItem -LiteralPath $stage -Force -File -Recurse) {
             $key = [IO.Path]::GetRelativePath($stage,$file.FullName).Replace('\','/')
-            if ($key -match '(^|/)(Logs|App_Data|2027)/|\.log($|\.)|\.pfx$|\.db$|\.pem$|\.key$|\.pdb$|^appsettings\..+\.json$') {
-                throw 'Unexpected installation-specific file in the publish directory.'
+            if ($key -match '(^|/)(Logs|App_Data|2027|wwwroot)/|\.log($|\.)|\.pfx$|\.db$|\.pem$|\.key$|\.pdb$|^appsettings\..+\.json$') {
+                throw 'Unexpected file in the publish directory.'
             }
             $level = if ($key.EndsWith('.gz')) { 'NoCompression' } else { 'Optimal' }
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
@@ -39,11 +39,6 @@ try {
 
     [IO.Compression.ZipFile]::ExtractToDirectory($zip,$check)
     Confirm-EmptyCredentials (Join-Path $check 'appsettings.json')
-    foreach ($asset in 'tokens.html','css/portal.css','js/portal.js','favicon.ico') {
-        if (!(Test-Path -LiteralPath (Join-Path $check "wwwroot/$asset") -PathType Leaf)) {
-            throw "Missing static asset: $asset"
-        }
-    }
     foreach ($file in Get-ChildItem -LiteralPath $stage -Force -File -Recurse) {
         $copy = Join-Path $check ([IO.Path]::GetRelativePath($stage,$file.FullName))
         if ((Get-FileHash $file.FullName).Hash -ne (Get-FileHash $copy).Hash) { throw 'ZIP integrity check failed.' }

@@ -130,82 +130,51 @@ public sealed class LocalAuthenticationTests
         Assert.Equal(3049, after.RootElement.GetProperty("records").GetInt32());
     }
 
+    [Fact]
+    public async Task DevelopmentRoot_OpensSwaggerWithoutExposingSettings()
+    {
+        await using var app = await StartAsync(Email, Token, "Development");
+        using var client = Client(app);
+        using var root = await client.GetAsync("/", Ct);
+        Assert.Equal(HttpStatusCode.Redirect, root.StatusCode);
+        Assert.Equal("/swagger/index.html", root.Headers.Location?.OriginalString);
+        Assert.False(root.Headers.Contains("Set-Cookie"));
+
+        foreach (var path in new[] { "/swagger/index.html", "/swagger/v1/swagger.json" })
+        {
+            var body = await client.GetStringAsync(path, Ct);
+            Assert.Contains("Reverse Geocode API", body);
+            Assert.DoesNotContain(Email, body);
+            Assert.DoesNotContain(Token, body);
+        }
+    }
+
     [Theory]
-    [InlineData("Development", true)]
-    [InlineData("Production", false)]
-    [InlineData("Staging", false)]
-    public async Task TestPage_UsesStartupSettingsWithoutSession(string environment, bool reveal)
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public async Task OutsideDevelopment_RootAndSwaggerAreUnavailable(string environment)
     {
         await using var app = await StartAsync(Email, Token, environment);
         using var client = Client(app);
-        app.Configuration["Authentication:Email"] = null;
-        app.Configuration["Authentication:Token"] = null;
-
-        using var root = await client.GetAsync("/", Ct);
-        Assert.Equal(HttpStatusCode.Redirect, root.StatusCode);
-        Assert.Equal("/tokens.html", root.Headers.Location?.OriginalString);
-        Assert.False(root.Headers.Contains("Set-Cookie"));
-        using var page = await client.GetAsync("/tokens.html", Ct);
-        Assert.Equal(HttpStatusCode.OK, page.StatusCode);
-        Assert.Equal("text/html", page.Content.Headers.ContentType?.MediaType);
-        Assert.True(page.Headers.CacheControl?.NoStore);
-        Assert.False(page.Headers.Contains("Set-Cookie"));
-        Assert.True(page.Headers.Contains("Content-Security-Policy"));
-        var html = await page.Content.ReadAsStringAsync(Ct);
-        Assert.Contains($"value=\"{Email}\"", html);
-        Assert.DoesNotContain("{{", html);
-        Assert.DoesNotContain("logout", html);
-        Assert.DoesNotContain("generate", html);
-        Assert.DoesNotContain("href=\"legal.html\"", html);
-        Assert.Contains("id=\"curl\"", html);
-        Assert.Matches(@"css/portal\.css\?v=[0-9a-f]{16}", html);
-        Assert.Matches(@"js/portal\.js\?v=[0-9a-f]{16}", html);
-        if (reveal)
-        {
-            Assert.Contains($"value=\"{Token}\"", html);
-        }
-        else
-        {
-            Assert.DoesNotContain(Token, html);
-            Assert.DoesNotContain(Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Email}:{Token}")), html);
-            Assert.Contains("readonly value=\"\" placeholder=\"********\"", html);
-            Assert.Contains("hidden disabled>Copy GUID", html);
-        }
-
-        using var request = new HttpRequestMessage(HttpMethod.Head, "/tokens.html");
-        using var head = await client.SendAsync(request, Ct);
-        Assert.Equal(HttpStatusCode.OK, head.StatusCode);
-        Assert.True(head.Headers.CacheControl?.NoStore);
-        Assert.Empty(await head.Content.ReadAsByteArrayAsync(Ct));
-    }
-
-    [Fact]
-    public async Task TestPage_WithoutSettingsHasExamplesAndNoCredentialValues()
-    {
-        await using var app = await StartAsync(null, null, "Development");
-        using var client = Client(app);
-        var html = await client.GetStringAsync("/tokens.html", Ct);
-        Assert.Equal(2, html.Split("readonly value=\"\" placeholder=\"Not configured\"").Length - 1);
-        Assert.Contains("How to use the API", html);
-        Assert.DoesNotContain("{{", html);
-    }
-
-    [Fact]
-    public async Task StaticAssets_KeepOriginalCachePolicyAndContainNoCredentials()
-    {
-        await using var app = await StartAsync(Email, Token);
-        using var client = Client(app);
-        foreach (var path in new[] { "/css/portal.css", "/js/portal.js", "/favicon.ico", "/favicon-32x32.png" })
+        foreach (var path in new[] { "/", "/swagger", "/swagger/index.html", "/swagger/v1/swagger.json" })
         {
             using var response = await client.GetAsync(path, Ct);
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            var bytes = await response.Content.ReadAsByteArrayAsync(Ct);
-            Assert.NotEmpty(bytes);
-            Assert.DoesNotContain(Token, Encoding.UTF8.GetString(bytes));
-            if (path.EndsWith(".png", StringComparison.Ordinal))
-                Assert.True(response.Headers.CacheControl?.NoStore);
-            else
-                Assert.Equal(TimeSpan.FromSeconds(60), response.Headers.CacheControl?.MaxAge);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Null(response.Headers.Location);
+        }
+    }
+
+    [Theory]
+    [InlineData("Development")]
+    [InlineData("Production")]
+    public async Task FormerTestPageAndStaticFilesAreUnavailable(string environment)
+    {
+        await using var app = await StartAsync(Email, Token, environment);
+        using var client = Client(app);
+        foreach (var path in new[] { "/tokens.html", "/css/portal.css", "/js/portal.js", "/favicon.ico", "/appsettings.json" })
+        {
+            using var response = await client.GetAsync(path, Ct);
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
     }
 
@@ -215,7 +184,7 @@ public sealed class LocalAuthenticationTests
         await using var app = await StartAsync(Email, Token);
         using var client = Client(app);
         foreach (var route in new[] { "/login.html", "/auth/me", "/auth/client-token",
-            "/auth/google", "/auth/microsoft", "/auth/callback", "/auth/antiforgery-token", "/swagger/v1/swagger.json" })
+            "/auth/google", "/auth/microsoft", "/auth/callback", "/auth/antiforgery-token" })
         {
             using var response = await client.GetAsync(route, Ct);
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);

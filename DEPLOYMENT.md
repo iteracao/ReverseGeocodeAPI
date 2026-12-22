@@ -36,7 +36,7 @@ dotnet list ReverseGeocodeApi.sln package --deprecated --include-transitive --no
 pwsh -NoProfile -File ./scripts/package.ps1
 ```
 
-Packaging uses PowerShell 7.4 or newer. The script publishes a framework-dependent Windows x64 ZIP and SHA-256 file under `artifacts/local`. It validates empty credentials, the IIS handler, the version and the supplied CAOP export. Verify the SHA-256 against a trusted copy before extracting. CI validates pull requests and packages pushes on the Local branch. There is no deployment step.
+Packaging uses PowerShell 7.4 or newer. The script publishes a framework-dependent Windows x64 ZIP and SHA-256 file under `artifacts/local`. It validates empty credentials, the IIS handler, the version and the supplied CAOP export. The ZIP excludes `wwwroot` and installation-specific files. Verify the SHA-256 against a trusted copy before extracting. CI validates pull requests and packages pushes on the Local branch. There is no deployment step.
 
 ### IIS and Kestrel
 
@@ -51,8 +51,7 @@ start `dotnet ReverseGeocodeApi.dll` under the service identity.
 - [ ] Verify Basic authentication and the `401` challenge. With blank settings, expect `424` instead.
 - [ ] Query `/api/v1/datasets` and compare the active edition with `Caop:ActiveDataset`.
 - [ ] Confirm `ok` and 3,049 loaded records for CAOP 2025. Verify the [reference lookup](README.md), the parish list and the GeoJSON boundary for `060225`.
-- [ ] Open `/` without signing in. Check that the technical email and examples appear. In Production, verify that the configured GUID is absent from the HTML and the copy button is hidden.
-- [ ] Confirm Swagger is unavailable in Production. Verify access via HTTPS without external authentication or database services.
+- [ ] In Production, verify that `/`, `/tokens.html`, `/swagger/index.html` and `/swagger/v1/swagger.json` return 404. Use `/health` for availability checks.
 - [ ] In a controlled test, confirm 429 and `Retry-After: 60` when a fixed
       one-minute window exceeds 300 requests per IP or 100 per client.
       Check that no API token appears in rate-limit warnings.

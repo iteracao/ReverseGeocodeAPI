@@ -6,13 +6,71 @@ covers 3,049 parishes in mainland Portugal. Madeira and the Azores are outside i
 
 This .NET 10 edition is based on Cloud `v1.0.9`. It runs locally with one technical identity. See [installation and configuration](DEPLOYMENT.md).
 
-## Make a request
+## Quick start on Windows
 
-Set `Authentication:Email` and `Authentication:Token` in the installed copy of `appsettings.json`. Use the technical email as the HTTP Basic username and a non-empty GUID as the password over HTTPS. Both values are read at startup. Restart the application after changing them.
+Use PowerShell 7 or later. The examples use the local HTTPS launch profile.
+For another installation, replace `$baseUri` with its HTTPS base URL, including
+any application path and omitting the trailing slash. If you need to start
+the service first, see [Build and run](#build-and-run).
 
-Clients send `Authorization: Basic base64(email:token)` using UTF-8. Keep the token and encoded header out of source control, URLs, logs and support messages.
+### 1. Check the service
 
-Open `/` to reach the test page at `/tokens.html` without signing in. It shows the technical email and request examples. In Development, anyone who can reach the page can read and copy the configured GUID. Use test credentials there. In all other environments the server sends a fixed mask instead of the token.
+```powershell
+$baseUri = 'https://localhost:7099'
+Invoke-RestMethod -Uri "$baseUri/health"
+```
+
+A running service returns HTTP 200. The initial `starting` status is normal
+until a data query loads the index. This public check does not validate
+credentials. Outside Development, the site root returns 404.
+
+### 2. Look up a location
+
+All four `/api/v1` routes use HTTP Basic over HTTPS. Run the following in
+the same terminal. When prompted, use the technical email as the username
+and the GUID token as the password. Obtain them from the operator or, for
+local development, from your private `appsettings.Development.json`.
+
+```powershell
+$auth = @{ Authentication = 'Basic'; Credential = (Get-Credential) }
+$location = Invoke-RestMethod @auth -Uri "$baseUri/api/v1/reverse-geocode?lat=40.3479&lon=-8.5941"
+$location
+```
+
+Expect HTTP 200, Cantanhede and DICOFRE `060225` with CAOP 2025.
+See the [complete JSON response](#coordinate-lookup) below.
+
+### 3. Check the dataset and retrieve the boundary
+
+Reuse the credentials in the same terminal. The last request uses the
+parish code returned by the coordinate lookup.
+
+```powershell
+Invoke-RestMethod @auth -Uri "$baseUri/api/v1/datasets"
+$parishes = Invoke-RestMethod @auth -Uri "$baseUri/api/v1/parishes"
+$parishes.count
+$parishes.items | Where-Object { $_.dicofre -eq $location.dicofre }
+$feature = Invoke-RestMethod @auth -Uri "$baseUri/api/v1/parishes/$($location.dicofre)/geometry"
+$feature.geometry.type
+```
+
+The bundled edition contains 3,049 mainland parishes. To draw the boundary
+on a map, use the coordinates in `$feature.geometry.coordinates` in
+longitude, latitude order.
+
+### Swagger in Development
+
+Open [Swagger UI](https://localhost:7099/swagger/index.html) or the site root.
+Select **Authorize**, enter the technical email and GUID, then select
+**Try it out** on an operation. For the lookup, enter `40.3479` for `lat`
+and `-8.5941` for `lon`, then select **Execute**.
+The OpenAPI document is available at `/swagger/v1/swagger.json` in Development only.
+
+### Other HTTP clients
+
+Send `Authorization: Basic base64(email:token)` over HTTPS. Encode the UTF-8
+bytes of the email, a colon and the token together. Keep the token and
+encoded header out of source control, URLs, logs and support messages.
 
 ## API reference
 
@@ -31,7 +89,7 @@ ranges from −90 to 90 and longitude from −180 to 180. Values must be finite.
 A point on a shared boundary may be covered by multiple polygons. The first
 matching row in the dataset wins.
 
-Example response from the bundled dataset
+Example HTTP 200 response from the bundled dataset
 
 ```json
 {
@@ -52,6 +110,8 @@ such as `0302FA`. Allow full official names, which can exceed 50 characters.
 export was built and can be null when metadata is missing.
 
 ### Dataset discovery and health
+
+`GET /api/v1/datasets` lists the active edition and the available dataset folders.
 
 ```json
 {
@@ -80,7 +140,7 @@ and `records` against the approved export. The response also includes
 
 Both queries use the same in-memory export as reverse geocoding. Either may trigger the first load.
 
-### Errors and request limits
+## Errors and request limits
 
 Application errors use `application/problem+json` with `type`, `title`,
 `status`, `detail`, `instance`, `traceId`, `category` and `code`. Use the
@@ -96,6 +156,23 @@ can return standard validation details instead.
 | 429 | `rate_limit_ip_exceeded`, `rate_limit_client_exceeded` | Respect `Retry-After: 60` |
 | 500 | `internal_error` | Report the trace ID to the operator |
 
+For example, these selected fields from a 424 response indicate that the
+service could not load a valid technical identity at startup.
+
+```json
+{
+  "title": "Failed dependency",
+  "status": 424,
+  "detail": "API authentication is not configured.",
+  "category": "platform",
+  "code": "auth_not_configured"
+}
+```
+
+For a 401, check the credentials sent by the client. For a 424, ask the
+operator to verify the [service settings](DEPLOYMENT.md#2-configure-the-technical-identity)
+and restart the application.
+
 Each application instance allows 300 API requests per IP and 100 per
 authenticated client in fixed one-minute windows. Both limits apply. All callers using the single technical identity share the client limit.
 The IP limit includes failed authentication attempts.
@@ -110,13 +187,13 @@ dotnet build ReverseGeocodeApi.sln -c Release --no-restore
 dotnet test ReverseGeocodeApi.sln -c Release --no-build
 ```
 
-Use a private development settings file or environment variables to supply the technical identity. Start the HTTPS profile from the solution root.
+Set `Authentication:Email` and `Authentication:Token` in the private `appsettings.Development.json` or use environment variables. Restart after changing either value. Start the HTTPS profile from the solution root.
 
 ```sh
 dotnet run --project ReverseGeocodeApi.csproj --launch-profile https
 ```
 
-Swagger is available in Development only. [ReverseGeocodeApi.http](ReverseGeocodeApi.http) contains request examples. Keep `basicCredentials` in the private HTTP client environment.
+The source repository also includes `ReverseGeocodeApi.http` with request examples. Keep `basicCredentials` in the private HTTP client environment.
 
 ## License and data
 

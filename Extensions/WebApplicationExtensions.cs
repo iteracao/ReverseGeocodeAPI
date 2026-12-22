@@ -1,7 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.HttpOverrides;
 using ReverseGeocodeApi.Security;
 
@@ -50,7 +47,7 @@ public static class WebApplicationExtensions
             app.UseSwaggerUI(options =>
             {
                 options.DocumentTitle = "Reverse Geocode API";
-                options.SwaggerEndpoint("/swagger/v1/swagger.json", "Reverse Geocode API v1");
+                options.SwaggerEndpoint("./v1/swagger.json", "Reverse Geocode API v1");
             });
         }
 
@@ -99,96 +96,6 @@ public static class WebApplicationExtensions
 
         app.UseAuthorization();
 
-        var pageEmail = HtmlEncoder.Default.Encode(app.Configuration["Authentication:Email"]?.Trim() ?? "");
-        var hasToken = Guid.TryParse(app.Configuration["Authentication:Token"], out var guid) && guid != Guid.Empty;
-        var pageToken = app.Environment.IsDevelopment() && hasToken ? guid.ToString("D") : string.Empty;
-        var tokenPlaceholder = hasToken ? "********" : "Not configured";
-
-        app.Use(async (ctx, next) =>
-        {
-            if (!HttpMethods.IsGet(ctx.Request.Method) && !HttpMethods.IsHead(ctx.Request.Method))
-            {
-                await next();
-                return;
-            }
-
-            var relativePath = ctx.Request.Path.Value switch
-            {
-                "/tokens.html" => "tokens.html",
-                _ => null
-            };
-
-            if (relativePath is null)
-            {
-                await next();
-                return;
-            }
-
-            var env = ctx.RequestServices.GetRequiredService<IWebHostEnvironment>();
-            var htmlPath = Path.Combine(env.WebRootPath, relativePath);
-            if (!File.Exists(htmlPath))
-            {
-                await next();
-                return;
-            }
-
-            var cssVersion = ComputeAssetVersion(env.WebRootPath, "css", "portal.css");
-            var jsVersion = ComputeAssetVersion(env.WebRootPath, "js", "portal.js");
-
-            var html = await File.ReadAllTextAsync(htmlPath, Encoding.UTF8, ctx.RequestAborted);
-            html = html
-                .Replace("{{PORTAL_CSS_VERSION}}", cssVersion, StringComparison.Ordinal)
-                .Replace("{{PORTAL_JS_VERSION}}", jsVersion, StringComparison.Ordinal);
-
-            if (relativePath == "tokens.html")
-            {
-                html = html
-                    .Replace("{{CLIENT_TOKEN}}", pageToken, StringComparison.Ordinal)
-                    .Replace("{{TOKEN_PLACEHOLDER}}", tokenPlaceholder, StringComparison.Ordinal)
-                    .Replace("{{CLIENT_EMAIL}}", pageEmail, StringComparison.Ordinal);
-            }
-
-            ctx.Response.ContentType = "text/html; charset=utf-8";
-            ctx.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0";
-            ctx.Response.Headers["Pragma"] = "no-cache";
-            ctx.Response.Headers["Expires"] = "0";
-
-            if (HttpMethods.IsHead(ctx.Request.Method))
-            {
-                return;
-            }
-
-            await ctx.Response.WriteAsync(html, ctx.RequestAborted);
-        });
-
-        // HTML is served only by the portal middleware.
-        var staticTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
-        staticTypes.Mappings.Remove(".html");
-        app.UseStaticFiles(new StaticFileOptions
-        {
-            ContentTypeProvider = staticTypes,
-            OnPrepareResponse = ctx =>
-            {
-                var extension = Path.GetExtension(ctx.File.Name);
-                var responseHeaders = ctx.Context.Response.Headers;
-
-                if (string.Equals(extension, ".css", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(extension, ".js", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(extension, ".svg", StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(extension, ".ico", StringComparison.OrdinalIgnoreCase))
-                {
-                    responseHeaders["Cache-Control"] = "public, max-age=60, immutable";
-                    responseHeaders.Remove("Pragma");
-                    responseHeaders.Remove("Expires");
-                    return;
-                }
-
-                responseHeaders["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0";
-                responseHeaders["Pragma"] = "no-cache";
-                responseHeaders["Expires"] = "0";
-            }
-        });
-
         return app;
     }
 
@@ -196,13 +103,11 @@ public static class WebApplicationExtensions
     {
         app.MapControllers();
 
-        app.MapGet("/", (HttpContext ctx) =>
+        if (app.Environment.IsDevelopment())
         {
-            ctx.Response.Headers.CacheControl = "no-store, no-cache, must-revalidate, max-age=0";
-            ctx.Response.Headers.Pragma = "no-cache";
-            ctx.Response.Headers.Expires = "0";
-            return Results.Redirect($"{ctx.Request.PathBase}/tokens.html");
-        });
+            app.MapGet("/", (HttpContext ctx) => Results.Redirect($"{ctx.Request.PathBase}/swagger/index.html"))
+                .ExcludeFromDescription();
+        }
 
         app.MapGet("/health", (Services.CaopDatasetService datasetService) =>
         {
@@ -232,13 +137,5 @@ public static class WebApplicationExtensions
         });
 
         return app;
-    }
-
-    private static string ComputeAssetVersion(string webRootPath, params string[] pathSegments)
-    {
-        var assetPath = Path.Combine(new[] { webRootPath }.Concat(pathSegments).ToArray());
-        using var stream = File.OpenRead(assetPath);
-        var hash = SHA256.HashData(stream);
-        return Convert.ToHexString(hash[..8]).ToLowerInvariant();
     }
 }

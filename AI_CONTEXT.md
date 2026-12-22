@@ -7,7 +7,7 @@ Read [README.md](README.md) for the public contract and
 
 The Git tag `v1.0.9` marks the Cloud baseline on `master`. See the
 [release notes](RELEASE_NOTES.md) for Local changes.
-The public API remains at `/api/v1`.
+The public API remains at `/api/v1`. Keep Swagger UI and the root redirect exclusive to Development. Maintain client examples in the README and HTTP file. The application does not serve a separate test page or a `wwwroot` directory.
 
 The solution contains an ASP.NET Core Web API and an xUnit test executable.
 Both target `net10.0`. Maintain the existing controllers, Problem Details, standard configuration, Serilog and on-demand loading.
