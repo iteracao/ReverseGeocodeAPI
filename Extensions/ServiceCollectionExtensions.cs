@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Extensions.Options;
+using Microsoft.OpenApi;
 using ReverseGeocodeApi.Models;
 using ReverseGeocodeApi.Pathing;
 using ReverseGeocodeApi.Security;
@@ -160,15 +160,10 @@ public static class ServiceCollectionExtensions
                     .CreateLogger("RateLimiting");
                 var problemFactory = context.HttpContext.RequestServices.GetRequiredService<ProblemFactory>();
 
-                var rateLimitKey = context.HttpContext.Items.TryGetValue(HttpContextItemKeys.ApiRateLimitKey, out var keyObj)
-                    ? keyObj?.ToString()
-                    : null;
-
                 logger.LogWarning(
-                    "Rate limit exceeded for {Method} {Path} by {RateLimitKey} from {RemoteIp}",
+                    "Rate limit exceeded for {Method} {Path} from {RemoteIp}",
                     context.HttpContext.Request.Method,
                     context.HttpContext.Request.Path,
-                    rateLimitKey ?? "unknown",
                     context.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
 
                 if (!context.HttpContext.Response.HasStarted)
@@ -198,11 +193,11 @@ public static class ServiceCollectionExtensions
         services.AddEndpointsApiExplorer();
         services.AddSwaggerGen(options =>
         {
-            options.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo
+            options.SwaggerDoc("v1", new OpenApiInfo
             {
                 Title = "Reverse Geocode API",
                 Version = "v1",
-                Description = "Reverse geocoding API for Portugal based on official CAOP administrative boundaries. Use HTTP Basic authentication with e-mail as username and the generated GUID client token as password."
+                Description = "Resolve mainland Portugal coordinates using CAOP boundaries. Use HTTP Basic over HTTPS with your email and GUID token. Each instance allows 100 requests per client and 300 per IP per minute."
             });
 
             options.DocInclusionPredicate((_, apiDesc) =>
@@ -218,26 +213,16 @@ public static class ServiceCollectionExtensions
                 options.IncludeXmlComments(xmlPath);
             }
 
-            options.AddSecurityDefinition("Basic", new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+            options.AddSecurityDefinition("Basic", new OpenApiSecurityScheme
             {
-                Type = Microsoft.OpenApi.Models.SecuritySchemeType.Http,
+                Type = SecuritySchemeType.Http,
                 Scheme = "basic",
                 Description = "Username = account e-mail. Password = generated GUID client token."
             });
 
-            options.AddSecurityRequirement(new Microsoft.OpenApi.Models.OpenApiSecurityRequirement
+            options.AddSecurityRequirement(document => new OpenApiSecurityRequirement
             {
-                {
-                    new Microsoft.OpenApi.Models.OpenApiSecurityScheme
-                    {
-                        Reference = new Microsoft.OpenApi.Models.OpenApiReference
-                        {
-                            Type = Microsoft.OpenApi.Models.ReferenceType.SecurityScheme,
-                            Id = "Basic"
-                        }
-                    },
-                    Array.Empty<string>()
-                }
+                [new OpenApiSecuritySchemeReference("Basic", document)] = []
             });
         });
 

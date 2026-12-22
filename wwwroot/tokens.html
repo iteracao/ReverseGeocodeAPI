@@ -81,15 +81,19 @@
                     <h2>How to use the API</h2>
 
                     <div class="note">
-                        Send this on every request:
-                        <ul>
-                            <li><strong>Authorization</strong>: Basic base64(<i>email:guid</i>)</li>
-                        </ul>
+                        Send <code>Authorization: Basic base64(email:token)</code> over HTTPS.
+                        Use your account email and paste the GUID when prompted for the password.
+                        Keep both the token and the encoded header private.
                     </div>
 
+                    <ul class="note">
+                        <li><strong>GET /api/v1/reverse-geocode</strong> accepts <code>lat</code> and <code>lon</code> in decimal degrees for mainland Portugal.</li>
+                        <li><strong>GET /api/v1/datasets</strong> lists the active and available CAOP editions.</li>
+                        <li><strong>GET /health</strong> reports the loading state and record count without credentials.</li>
+                    </ul>
                     <div class="note">
-                        Endpoint: <strong>/api/v1/reverse-geocode</strong><br>
-                        Parameters: <strong>lat (latitude)</strong>, <strong>lon (longitude)</strong>
+                        The first lookup loads the data into memory. Each instance allows 100 requests
+                        per client and 300 per IP per minute. After HTTP 429, wait 60 seconds.
                     </div>
 
                     <pre id="curl">Generate a token to see examples.</pre>

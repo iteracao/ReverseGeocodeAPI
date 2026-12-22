@@ -35,15 +35,15 @@ public sealed class ReverseGeocodeController : ControllerBase
     }
 
     /// <summary>
-    /// Resolves GPS coordinates to distrito, concelho and freguesia.
+    /// Resolves decimal GPS coordinates to a mainland parish, municipality, district and DICOFRE code.
     /// </summary>
-    /// <param name="lat">Latitude in decimal degrees. Valid range: -90 to 90.</param>
-    /// <param name="lon">Longitude in decimal degrees. Valid range: -180 to 180.</param>
+    /// <param name="lat">Required latitude in decimal degrees from -90 to 90. Example 40.3479.</param>
+    /// <param name="lon">Required longitude in decimal degrees from -180 to 180. Example -8.5941.</param>
     /// <returns>The matched administrative division for the supplied coordinates.</returns>
     /// <response code="200">Coordinates were resolved successfully.</response>
     /// <response code="400">Invalid input. Returns Problem Details with category <c>api</c> and code <c>missing_lat</c>, <c>missing_lon</c>, <c>invalid_lat_range</c> or <c>invalid_lon_range</c>.</response>
     /// <response code="401">Missing or invalid API credentials. Returns Problem Details with category <c>platform</c>.</response>
-    /// <response code="404">No Portuguese administrative area matched. Returns Problem Details with category <c>api</c> and code <c>outside_portugal</c>.</response>
+    /// <response code="404">No mainland parish matched. Returns Problem Details with category <c>api</c> and code <c>outside_portugal</c>.</response>
     /// <response code="429">API rate limit exceeded. Returns Problem Details with category <c>platform</c>.</response>
     [HttpGet("reverse-geocode")]
     [ProducesResponseType(typeof(ReverseGeocodeResult), StatusCodes.Status200OK)]
@@ -161,7 +161,7 @@ public sealed class ReverseGeocodeController : ControllerBase
     /// <summary>
     /// Lists the active dataset and the datasets available under the configured data root.
     /// </summary>
-    /// <returns>Dataset metadata used by the API.</returns>
+    /// <returns>Active edition, creation timestamp and available folders. The first request loads the active edition into memory.</returns>
     /// <response code="200">Dataset information was returned successfully.</response>
     /// <response code="401">Missing or invalid API credentials. Returns Problem Details with category <c>platform</c>.</response>
     /// <response code="429">API rate limit exceeded. Returns Problem Details with category <c>platform</c>.</response>

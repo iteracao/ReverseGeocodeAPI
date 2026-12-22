@@ -1,12 +1,12 @@
-﻿using System.Security.Claims;
+using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReverseGeocodeApi.Extensions;
 using ReverseGeocodeApi.Security;
-using Xunit.Abstractions;
 
 namespace ReverseGeocodeApi.Tests.Security;
 
@@ -92,6 +92,51 @@ public sealed class BasicClientTokenMiddlewareTests
         Assert.True(store.TouchCalled);
     }
 
+    [Fact]
+    public async Task ClientLimit_RejectsRequestWithoutLoggingToken()
+    {
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var logger = new CaptureLogger();
+        var problems = new ProblemFactory();
+        var limiter = new PostAuthClientRateLimitMiddleware(_ => Task.CompletedTask, logger, cache);
+        var middleware = CreateMiddleware(ctx => limiter.InvokeAsync(ctx, problems));
+        var store = new StubTokenStore { IsValidResult = true };
+        var token = Guid.NewGuid();
+        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes($"user@example.com:{token}"));
+
+        for (var i = 1; i <= 101; i++)
+        {
+            var ctx = CreateContext();
+            ctx.Request.Headers.Authorization = "Basic " + encoded;
+            await middleware.InvokeAsync(ctx, store, problems);
+            Assert.DoesNotContain(ctx.User.Claims, claim => claim.Value.Contains(token.ToString()));
+            var key = Assert.IsType<string>(ctx.Items[HttpContextItemKeys.ApiRateLimitKey]);
+            Assert.DoesNotContain(token.ToString(), key);
+            if (i <= 100)
+            {
+                Assert.Equal(StatusCodes.Status200OK, ctx.Response.StatusCode);
+                continue;
+            }
+
+            Assert.Equal(StatusCodes.Status429TooManyRequests, ctx.Response.StatusCode);
+            Assert.Equal("rate_limit_client_exceeded", await ReadProblemCodeAsync(ctx));
+            Assert.Equal("60", ctx.Response.Headers.RetryAfter.ToString());
+        }
+
+        var message = Assert.Single(logger.Messages);
+        Assert.DoesNotContain(token.ToString(), message);
+        Assert.DoesNotContain(encoded, message);
+    }
+
+    private sealed class CaptureLogger : ILogger<PostAuthClientRateLimitMiddleware>
+    {
+        public List<string> Messages { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
+    }
+
     private static BasicClientTokenMiddleware CreateMiddleware(RequestDelegate next)
     {
         return new BasicClientTokenMiddleware(
@@ -113,7 +158,7 @@ public sealed class BasicClientTokenMiddlewareTests
     {
         ctx.Response.Body.Position = 0;
         using var sr = new StreamReader(ctx.Response.Body, Encoding.UTF8, leaveOpen: true);
-        var content = await sr.ReadToEndAsync();
+        var content = await sr.ReadToEndAsync(TestContext.Current.CancellationToken);
 
         using var doc = JsonDocument.Parse(content);
         return doc.RootElement.GetProperty("code").GetString();

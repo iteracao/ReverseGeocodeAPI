@@ -1,5 +1,4 @@
 using System.Threading.RateLimiting;
-using System.Security.Claims;
 using ReverseGeocodeApi.Extensions;
 using Microsoft.Extensions.Caching.Memory;
 
@@ -23,17 +22,11 @@ public sealed class PostAuthClientRateLimitMiddleware
 
     public async Task InvokeAsync(HttpContext ctx, ProblemFactory problemFactory)
     {
-        var email = ctx.User?.FindFirstValue(ClaimTypes.Email) ?? ctx.User?.Identity?.Name;
-        var token = ctx.User?.FindFirstValue("client_token");
-
-        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(token))
+        if (ctx.Items[HttpContextItemKeys.ApiRateLimitKey] is not string key)
         {
             await _next(ctx);
             return;
         }
-
-        var key = $"client:{email.ToLowerInvariant()}:{token}";
-        ctx.Items[HttpContextItemKeys.ApiRateLimitKey] = key;
 
         var limiter = GetOrCreateLimiter(key);
 
@@ -45,8 +38,7 @@ public sealed class PostAuthClientRateLimitMiddleware
         }
 
         _logger.LogWarning(
-            "Post-auth client rate limit exceeded for {ClientKey} on {Method} {Path}",
-            key,
+            "Post-auth client rate limit exceeded for {Method} {Path}",
             ctx.Request.Method,
             ctx.Request.Path);
 

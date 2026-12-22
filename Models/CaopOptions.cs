@@ -30,7 +30,7 @@ public sealed class CaopOptions
 
     /// <summary>
     /// Coordinate order used by geometries in the exported WKT.
-    /// Must match the upstream CAOP exporter output — which always exports (lat, lon).
+    /// The bundled mainland CAOP export stores latitude first and longitude second.
     /// Default "LatLon" must not be changed unless the upstream export format changes.
     /// Allowed values: "LatLon", "LonLat".
     /// </summary>

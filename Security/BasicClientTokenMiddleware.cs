@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using ReverseGeocodeApi.Extensions;
 using Microsoft.Extensions.Caching.Memory;
@@ -140,7 +141,10 @@ public sealed class BasicClientTokenMiddleware
             return;
         }
 
-        if (ShouldTouchTokenToday(email, guid))
+        // Keep the credential out of claims, cache keys and structured log properties.
+        var clientKey = $"client:{email}:{Convert.ToHexString(SHA256.HashData(guid.ToByteArray()))}";
+        ctx.Items[HttpContextItemKeys.ApiRateLimitKey] = clientKey;
+        if (ShouldTouchTokenToday(clientKey))
         {
             await store.TouchAsync(email, guid, ctx.RequestAborted);
         }
@@ -148,8 +152,7 @@ public sealed class BasicClientTokenMiddleware
         var claims = new List<Claim>
         {
             new(ClaimTypes.Name, email),
-            new(ClaimTypes.Email, email),
-            new("client_token", guid.ToString())
+            new(ClaimTypes.Email, email)
         };
 
         var identity = new ClaimsIdentity(claims, authenticationType: "BasicClientToken");
@@ -165,9 +168,9 @@ public sealed class BasicClientTokenMiddleware
         await _next(ctx);
     }
 
-    private bool ShouldTouchTokenToday(string email, Guid guid)
+    private bool ShouldTouchTokenToday(string clientKey)
     {
-        var cacheKey = $"token-touch:{DateTime.UtcNow:yyyyMMdd}:{email}:{guid:N}";
+        var cacheKey = $"token-touch:{DateTime.UtcNow:yyyyMMdd}:{clientKey}";
         if (_touchCache.TryGetValue(cacheKey, out _))
             return false;
 

@@ -1,8 +1,7 @@
-﻿using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using ReverseGeocodeApi.Models;
 using ReverseGeocodeApi.Services;
-using Xunit.Abstractions;
 
 namespace ReverseGeocodeApi.Tests.Services;
 

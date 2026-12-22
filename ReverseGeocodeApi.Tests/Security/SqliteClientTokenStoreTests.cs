@@ -1,9 +1,8 @@
-﻿using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 using ReverseGeocodeApi.Security;
 using ReverseGeocodeApi.Tests.TestSupport;
-using Xunit.Abstractions;
 
 namespace ReverseGeocodeApi.Tests.Security;
 
@@ -19,21 +18,21 @@ public sealed class SqliteClientTokenStoreTests
     [Fact]
     public async Task Issue_Validate_Revoke_Works()
     {
+        var ct = TestContext.Current.CancellationToken;
         var fixture = new TokenStoreFixture();
         var store = fixture.CreateStore();
 
         var email = "user@example.com";
-        var token = await store.IssueAsync(email);
-        _output.WriteLine($"Issued token for {email}: {token}");
+        var token = await store.IssueAsync(email, ct);
 
-        var isValid = await store.IsValidAsync(email, token);
+        var isValid = await store.IsValidAsync(email, token, ct);
         _output.WriteLine($"Validation before revoke: {isValid}");
         Assert.True(isValid);
 
-        await store.RevokeAsync(email, token);
+        await store.RevokeAsync(email, token, ct);
         _output.WriteLine("Token revoked.");
 
-        isValid = await store.IsValidAsync(email, token);
+        isValid = await store.IsValidAsync(email, token, ct);
         _output.WriteLine($"Validation after revoke: {isValid}");
         Assert.False(isValid);
     }
@@ -41,22 +40,22 @@ public sealed class SqliteClientTokenStoreTests
     [Fact]
     public async Task Issue_Prevents_Duplicate_Active_Tokens()
     {
+        var ct = TestContext.Current.CancellationToken;
         var fixture = new TokenStoreFixture();
         var store = fixture.CreateStore();
 
         var email = "duplicate@example.com";
-        var token1 = await store.IssueAsync(email);
-        var token2 = await store.IssueAsync(email);
-        _output.WriteLine($"Token1: {token1}, Token2: {token2}");
+        var token1 = await store.IssueAsync(email, ct);
+        var token2 = await store.IssueAsync(email, ct);
 
         Assert.Equal(token1, token2);
 
         await using var conn = new SqliteConnection(fixture.ConnectionString);
-        await conn.OpenAsync();
+        await conn.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT COUNT(*) FROM ApiClientTokens WHERE Email = $email AND RevokedAtUtc IS NULL;";
         cmd.Parameters.AddWithValue("$email", email);
-        var active = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+        var active = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
         _output.WriteLine($"Active token rows for {email}: {active}");
 
         Assert.Equal(1, active);
@@ -65,25 +64,24 @@ public sealed class SqliteClientTokenStoreTests
     [Fact]
     public async Task Issue_ConcurrentRequests_ReturnSameActiveToken()
     {
+        var ct = TestContext.Current.CancellationToken;
         var fixture = new TokenStoreFixture();
         var storeA = fixture.CreateStore();
         var storeB = fixture.CreateStore();
         var email = "parallel@example.com";
 
-        var taskA = storeA.IssueAsync(email);
-        var taskB = storeB.IssueAsync(email);
+        var taskA = storeA.IssueAsync(email, ct);
+        var taskB = storeB.IssueAsync(email, ct);
 
-        await Task.WhenAll(taskA, taskB);
-        _output.WriteLine($"Concurrent tokens: {taskA.Result} / {taskB.Result}");
-
-        Assert.Equal(taskA.Result, taskB.Result);
+        var tokens = await Task.WhenAll(taskA, taskB);
+        Assert.Equal(tokens[0], tokens[1]);
 
         await using var conn = new SqliteConnection(fixture.ConnectionString);
-        await conn.OpenAsync();
+        await conn.OpenAsync(ct);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = "SELECT COUNT(*) FROM ApiClientTokens WHERE Email = $email AND RevokedAtUtc IS NULL;";
         cmd.Parameters.AddWithValue("$email", email);
-        var active = Convert.ToInt32(await cmd.ExecuteScalarAsync());
+        var active = Convert.ToInt32(await cmd.ExecuteScalarAsync(ct));
 
         Assert.Equal(1, active);
     }
@@ -91,16 +89,16 @@ public sealed class SqliteClientTokenStoreTests
     [Fact]
     public async Task Touch_Updates_LastSeen_For_Older_Day()
     {
+        var ct = TestContext.Current.CancellationToken;
         var fixture = new TokenStoreFixture();
         var store = fixture.CreateStore();
 
         var email = "touch@example.com";
-        var token = await store.IssueAsync(email);
-        _output.WriteLine($"Issued token for touch test: {token}");
+        var token = await store.IssueAsync(email, ct);
 
         await using (var conn = new SqliteConnection(fixture.ConnectionString))
         {
-            await conn.OpenAsync();
+            await conn.OpenAsync(ct);
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
                 UPDATE ApiClientTokens
@@ -109,15 +107,15 @@ public sealed class SqliteClientTokenStoreTests
             cmd.Parameters.AddWithValue("$old", DateTime.UtcNow.AddDays(-2).ToString("O"));
             cmd.Parameters.AddWithValue("$email", email);
             cmd.Parameters.AddWithValue("$tokenHash", HashToken(token));
-            await cmd.ExecuteNonQueryAsync();
+            await cmd.ExecuteNonQueryAsync(ct);
         }
 
-        await store.TouchAsync(email, token);
+        await store.TouchAsync(email, token, ct);
         _output.WriteLine("TouchAsync executed.");
 
         await using (var conn = new SqliteConnection(fixture.ConnectionString))
         {
-            await conn.OpenAsync();
+            await conn.OpenAsync(ct);
             await using var cmd = conn.CreateCommand();
             cmd.CommandText = @"
                 SELECT LastSeenAtUtc
@@ -126,7 +124,7 @@ public sealed class SqliteClientTokenStoreTests
                 LIMIT 1;";
             cmd.Parameters.AddWithValue("$email", email);
             cmd.Parameters.AddWithValue("$tokenHash", HashToken(token));
-            var value = (string?)await cmd.ExecuteScalarAsync();
+            var value = (string?)await cmd.ExecuteScalarAsync(ct);
             _output.WriteLine($"LastSeenAtUtc after touch: {value}");
 
             Assert.False(string.IsNullOrWhiteSpace(value));
@@ -138,15 +136,14 @@ public sealed class SqliteClientTokenStoreTests
     [Fact]
     public async Task TryGet_Returns_Active_Token()
     {
+        var ct = TestContext.Current.CancellationToken;
         var fixture = new TokenStoreFixture();
         var store = fixture.CreateStore();
 
         var email = "getter@example.com";
-        var issued = await store.IssueAsync(email);
-        _output.WriteLine($"Issued token: {issued}");
+        var issued = await store.IssueAsync(email, ct);
 
-        var got = await store.TryGetAsync(email);
-        _output.WriteLine($"TryGet token: {got}");
+        var got = await store.TryGetAsync(email, ct);
 
         Assert.Equal(issued, got);
     }

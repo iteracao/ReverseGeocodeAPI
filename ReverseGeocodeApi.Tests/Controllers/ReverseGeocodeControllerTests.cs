@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -6,7 +6,6 @@ using ReverseGeocodeApi.Controllers;
 using ReverseGeocodeApi.Extensions;
 using ReverseGeocodeApi.Models;
 using ReverseGeocodeApi.Services;
-using Xunit.Abstractions;
 
 namespace ReverseGeocodeApi.Tests.Controllers;
 

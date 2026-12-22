@@ -121,32 +121,27 @@
             }
         }
 
-        function updateExamples(email, guid) {
+        function updateExamples() {
             var appBasePath = new URL(".", window.location.href).pathname.replace(/\/$/, "");
             var base = window.location.origin + appBasePath;
-            var pair = email + ":" + guid;
-            var responseExample = '{\n' +
-                '  "dataset": "CAOP2025",\n' +
-                '  "datasetCreatedAtUtc": "2026-03-05T14:27:35.1782843Z",\n' +
-                '  "dicofre": "060334",\n' +
-                '  "freguesia": "União das freguesias de Coimbra (Sé Nova, Santa Cruz, Almedina e São Bartolomeu)",\n' +
-                '  "concelho": "Coimbra",\n' +
-                '  "distrito": "Coimbra",\n' +
-                '  "areaHa": 833.48,\n' +
-                '  "descricao": "Coimbra (Sé Nova, Santa Cruz, Almedina e São Bartolomeu)"\n' +
-                '}';
+            var url = base + "/api/v1/reverse-geocode?lat=40.3479&lon=-8.5941";
+            var responseExample = JSON.stringify({
+                dataset: "CAOP2025",
+                datasetCreatedAtUtc: "2026-03-05T14:27:35.1782843Z",
+                dicofre: "060225",
+                freguesia: "Cantanhede",
+                concelho: "Cantanhede",
+                distrito: "Coimbra",
+                areaHa: 4176.01,
+                descricao: "Cantanhede"
+            }, null, 2);
 
             $("curl").textContent =
+                "Replace you@example.com with your account email.\n\n" +
                 "Linux / macOS\n\n" +
-                "curl -X GET \"" + base + "/api/v1/reverse-geocode?lat=40.2033&lon=-8.4103\" \\\n" +
-                "  -H \"Authorization: Basic $(printf '" + pair + "' | base64)\"\n\n" +
-                "Windows (PowerShell)\n\n" +
-                "$pair = \"" + pair + "\"\n" +
-                "$base64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pair))\n\n" +
-                "Invoke-RestMethod `\n" +
-                "  -Uri \"" + base + "/api/v1/reverse-geocode?lat=40.2033&lon=-8.4103\" `\n" +
-                "  -Headers @{ Authorization = \"Basic $base64\" } `\n" +
-                "  -Method GET";
+                "curl --user 'you@example.com' '" + url + "'\n\n" +
+                "Windows (PowerShell 7 or later)\n\n" +
+                "Invoke-RestMethod -Uri '" + url + "' -Authentication Basic -Credential (Get-Credential)";
 
             $("respOk").textContent =
                 "HTTP/1.1 200 OK\n" +
@@ -154,7 +149,7 @@
                 responseExample;
 
             $("respErr").textContent =
-                "401 Unauthorized\n" +
+                "Selected error fields\n\n401 Unauthorized\n" +
                 "Content-Type: application/problem+json\n" +
                 "{\n" +
                 "  \"title\": \"Unauthorized\",\n" +
@@ -193,7 +188,7 @@
 
             if (guid) {
                 $("generate").disabled = true;
-                updateExamples(email || "<EMAIL>", guid);
+                updateExamples();
                 setStatus("Token already exists", "ok");
             } else {
                 $("generate").disabled = false;
@@ -327,7 +322,7 @@
                     $("copyGuid").disabled = !guid;
 
                     if (guid) {
-                        updateExamples(email || "<EMAIL>", guid);
+                        updateExamples();
                         setStatus("Token generated", "ok");
                         $("generate").disabled = true;
                         setBusyState(false);

@@ -1,279 +1,126 @@
-# Reverse Geocode API (Portugal)
+# Reverse Geocode API for mainland Portugal
 
-![.NET](https://img.shields.io/badge/.NET-8.0-purple)
-![API](https://img.shields.io/badge/API-Reverse%20Geocoding-blue)
+![.NET](https://img.shields.io/badge/.NET-10.0-purple)
 ![Dataset](https://img.shields.io/badge/Data-CAOP%202025-green)
-![Hosting](https://img.shields.io/badge/Hosting-Azure%20App%20Service-blue)
 ![License](https://img.shields.io/badge/License-MIT-green)
-![GitHub stars](https://img.shields.io/github/stars/iteracao/ReverseGeocodeAPI)
 
-High-performance **Reverse Geocoding API for Portugal** that converts
-geographic coordinates (latitude / longitude) into official Portuguese
-administrative divisions using the **CAOP dataset**.
+Resolve GPS coordinates to a parish (*freguesia*), municipality (*concelho*),
+district (*distrito*) and INE/DICOFRE code. The bundled CAOP 2025 dataset
+covers 3,049 parishes in mainland Portugal. Madeira and the Azores are outside
+its coverage.
 
-The API resolves coordinates into:
+[Developer portal](https://reversegeocodeapi-hsadd5g3bjabbmft.westeurope-01.azurewebsites.net/) · [Deployment guide](DEPLOYMENT.md) · [Architecture and maintenance](AI_CONTEXT.md)
 
--   Distrito
--   Concelho
--   Freguesia
--   DICOFRE (INE administrative code)
+## Make a request
 
-Designed to be **simple, fast and production-ready**.
+1. Open the portal over HTTPS and sign in with Google or Microsoft.
+2. On the credentials page, generate or retrieve the active GUID for your email.
+3. Use your email as the HTTP Basic username. Paste the GUID at the password prompt.
 
-------------------------------------------------------------------------
+```bash
+curl --user 'you@example.com' 'https://reversegeocodeapi-hsadd5g3bjabbmft.westeurope-01.azurewebsites.net/api/v1/reverse-geocode?lat=40.3479&lon=-8.5941'
+```
 
-# Live API
+Clients send `Authorization: Basic base64(email:token)` using UTF-8. Keep
+the token and encoded header out of source control, URLs, logs and support
+messages. The browser session grants access to the portal. API calls require
+the Basic header even when signed in.
 
-https://reversegeocodeapi-hsadd5g3bjabbmft.westeurope-01.azurewebsites.net/
+## API reference
 
-Example request:
+| GET route | Access | Result |
+| --- | --- | --- |
+| `/api/v1/reverse-geocode?lat=40.3479&lon=-8.5941` | Basic | First matching parish in the active dataset |
+| `/api/v1/datasets` | Basic | `active`, `activeCreatedAtUtc` and `available` dataset folders |
+| `/health` | Public | Application status and in-memory dataset state |
 
-GET /api/v1/reverse-geocode?lat=40.3479&lon=-8.5941
+### Coordinate lookup
 
-------------------------------------------------------------------------
+Send both parameters in decimal degrees with a decimal point. Latitude
+ranges from −90 to 90 and longitude from −180 to 180. Values must be finite.
+A point on a shared boundary may be covered by multiple polygons. The first
+matching row in the dataset wins.
 
-# Key Features
+Example response from the bundled dataset
 
--   Reverse geocoding using official **CAOP administrative boundaries**
--   Built with **ASP.NET Core (.NET 8)**
--   OAuth authentication (**Google / Microsoft**)
--   Client **GUID token per user**
--   API authentication using **HTTP Basic (email:token)**
--   Portal POST protection with **antiforgery token** (`X-CSRF-TOKEN`)
--   Developer portal for token management
--   **SQLite token storage**
--   Fast **in-memory dataset loading** with **STRtree spatial index**
--   Structured logging with **Serilog**
--   Built-in **rate limiting**
--   Health endpoint for monitoring
--   Suitable for **IIS, Kestrel or Azure App Service**
-
-------------------------------------------------------------------------
-
-# API Endpoint
-
-GET /api/v1/reverse-geocode
-
-Additional API endpoint:
-
-GET /api/v1/datasets
-
-### Parameters
-
-  Parameter   Description
-  ----------- -------------
-  lat         Latitude (required, range -90 to 90)
-  lon         Longitude (required, range -180 to 180)
-
-### Example
-
-GET /api/v1/reverse-geocode?lat=40.3479&lon=-8.5941
-
-------------------------------------------------------------------------
-
-# Example Response
-
-``` json
+```json
 {
   "dataset": "CAOP2025",
-  "datasetCreatedAtUtc": "2026-03-05T14:27:35Z",
-  "dicofre": "060334",
-  "freguesia": "União das freguesias de Coimbra (Sé Nova, Santa Cruz, Almedina e São Bartolomeu)",
-  "concelho": "Coimbra",
-  "distrito": "Coimbra"
+  "datasetCreatedAtUtc": "2026-03-05T14:27:35.1782843Z",
+  "dicofre": "060225",
+  "freguesia": "Cantanhede",
+  "concelho": "Cantanhede",
+  "distrito": "Coimbra",
+  "areaHa": 4176.01,
+  "descricao": "Cantanhede"
 }
 ```
 
-------------------------------------------------------------------------
+Keep `dicofre` as a string. Codes may start with zero or contain letters,
+such as `0302FA`. Allow full official names, which can exceed 50 characters.
+`areaHa` is the area in hectares. `datasetCreatedAtUtc` describes when the
+export was built and can be null when metadata is missing.
 
-# Authentication Model
+### Dataset discovery and health
 
-Two authentication layers exist.
-
-### 1. User authentication
-
-Users authenticate using:
-
--   Google OAuth
--   Microsoft OAuth
-
-### 2. API authentication
-
-API calls require:
-
-Authorization: Basic base64(email:token)
-
-Where:
-
-email = OAuth authenticated email\
-token = GUID client token
-
-Important:
-
-- Missing or invalid API credentials return `401`.
-- Missing `lat` or `lon` on reverse-geocode returns `400`.
-- Out-of-range `lat` or `lon` returns `400`.
-- API and pipeline errors return RFC 7807 Problem Details JSON with
-  `category` and `code` extensions.
-
-### Error Response Format
-
-Error responses use:
-
-- Content type: `application/problem+json`
-- Base fields: `type`, `title`, `status`, `detail`, `instance`
-- Extensions: `traceId`, `category`, `code`
-
-Error categories:
-
-- `api` (input/domain-level failures)
-- `platform` (auth/rate-limit/pipeline failures)
-
-Example (`400`, missing `lat`):
-
-``` json
+```json
 {
-  "type": "https://api.reversegeocode.pt/problems/missing-lat",
-  "title": "Invalid request",
-  "status": 400,
-  "detail": "Missing required query parameter 'lat'.",
-  "instance": "/api/v1/reverse-geocode",
-  "traceId": "00-...-...",
-  "category": "api",
-  "code": "missing_lat"
+  "active": "CAOP2025",
+  "activeCreatedAtUtc": "2026-03-05T14:27:35.1782843Z",
+  "available": ["CAOP2025"]
 }
 ```
 
-------------------------------------------------------------------------
+The first dataset query or coordinate lookup within the mainland precheck
+loads the spatial index. `GET /health` returns HTTP 200 without loading it.
+Expect `status: starting`, `loaded: false` and `records: 0` before the first
+load. After a successful load, check `status: ok`, `loaded: true`, `dataset`
+and `records` against the approved export. The response also includes
+`datasetCreatedAtUtc` and `timeUtc`.
 
-# Client Tokens
+### Errors and request limits
 
-Tokens are stored in SQLite table:
+Application errors use `application/problem+json` with `type`, `title`,
+`status`, `detail`, `instance`, `traceId`, `category` and `code`. Use the
+machine-readable code and trace ID for support. Framework binding errors
+can return standard validation details instead.
 
-ApiClientTokens
+| HTTP | Example codes | Client action |
+| --- | --- | --- |
+| 400 | `missing_lat`, `missing_lon`, `invalid_lat_range`, `invalid_lon_range` | Check coordinates |
+| 401 | `auth_missing_header`, `auth_invalid_basic`, `auth_invalid_credentials` | Check Basic credentials and revocation |
+| 404 | `outside_portugal` | Check mainland coverage and the active edition |
+| 429 | `rate_limit_ip_exceeded`, `rate_limit_client_exceeded` | Respect `Retry-After: 60` |
+| 500 | `internal_error` | Report the trace ID to the operator |
 
-Fields:
+Each application instance allows 300 API requests per IP and 100 per
+authenticated client in fixed one-minute windows. Both limits apply.
+The IP limit includes failed authentication attempts.
 
--   Token
--   Email
--   CreatedAtUtc
--   LastSeenAtUtc
--   RevokedAtUtc
+## Build and run
 
-Only **one active token per user** is allowed.
+Install the .NET 10 SDK. From the repository root, run
 
-`LastSeenAtUtc` is updated at most once per UTC day for active tokens.
-
-------------------------------------------------------------------------
-
-# Dataset
-
-Source: **CAOP --- Carta Administrativa Oficial de Portugal**
-
-Location:
-
-Data/CAOP2025/
-
-The dataset is loaded **in memory at runtime** for fast spatial lookup
-using **NetTopologySuite** with **STRtree** indexing.
-
-------------------------------------------------------------------------
-
-# Developer Portal
-
-Static pages available for users:
-
-wwwroot/login.html\
-wwwroot/tokens.html\
-wwwroot/legal.html
-
-These pages allow users to authenticate and obtain their API token.
-
-Portal POST endpoints (`/auth/client-token`, `/logout`) are protected with
-antiforgery validation using `X-CSRF-TOKEN`.
-
-------------------------------------------------------------------------
-
-# Rate Limiting
-
-Default rate limit:
-
-100 requests per minute
-
-------------------------------------------------------------------------
-
-# Logging
-
-Structured logging using **Serilog**.
-
-Logs stored in:
-
-Logs/
-
-------------------------------------------------------------------------
-
-# Health Endpoint
-
-GET /health
-
-Example response:
-
-``` json
-{
-  "status": "ok",
-  "dataset": "CAOP2025",
-  "loaded": true,
-  "records": 3049
-}
+```sh
+dotnet restore ReverseGeocodeApi.sln
+dotnet build ReverseGeocodeApi.sln -c Release --no-restore
+dotnet test ReverseGeocodeApi.sln -c Release --no-build
 ```
 
-------------------------------------------------------------------------
+Configure Google and Microsoft secrets as described in the
+[deployment guide](DEPLOYMENT.md#authentication). Use the HTTPS profile
+for development.
 
-# Configuration Notes
+```sh
+dotnet run --project ReverseGeocodeApi.csproj --launch-profile https
+```
 
-OAuth settings should be supplied via secure configuration
-(environment variables / host configuration / secret store).
+Open [the local portal](https://localhost:7099/) or
+[Swagger UI](https://localhost:7099/swagger). Swagger runs only in Development.
+[ReverseGeocodeApi.http](ReverseGeocodeApi.http) contains local request examples. Define the private HTTP client variable `basicCredentials` as the Base64 encoding of the UTF-8 string `email:token`.
 
-Required keys:
+## Support and license
 
-- Authentication:Google:ClientId
-- Authentication:Google:ClientSecret
-- Authentication:Microsoft:ClientId
-- Authentication:Microsoft:ClientSecret
-
-Optional:
-
-- Authentication:Microsoft:TenantId (defaults to `common`)
-
-The service validates required OAuth settings at startup.
-
-------------------------------------------------------------------------
-
-# Deployment
-
-Supports deployment via:
-
--   IIS
--   Kestrel
--   Azure App Service
-
-Important folders:
-
-App_Data/\
-Logs/
-
-SQLite database:
-
-App_Data/clienttokens.db
-
-------------------------------------------------------------------------
-
-# Contact
-
-info@iteracao.pt
-
-------------------------------------------------------------------------
-
-# License
-
-MIT License
+Contact [Iteração](mailto:info@iteracao.pt). The source code uses the
+[MIT license](license). Territorial data comes from the Direção-Geral do
+Território's Carta Administrativa Oficial de Portugal (CAOP).

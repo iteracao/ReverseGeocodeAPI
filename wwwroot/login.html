@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
 
     <title>Reverse Geocode API Portugal — Official CAOP-based reverse geocoding</title>
-    <meta name="description" content="Reverse Geocode API for Portugal using official CAOP administrative boundaries. Resolve latitude and longitude into distrito, concelho, freguesia and DICOFRE." />
+    <meta name="description" content="Reverse Geocode API for mainland Portugal using official CAOP administrative boundaries. Resolve latitude and longitude into distrito, concelho, freguesia and DICOFRE." />
     <meta name="keywords" content="reverse geocode api portugal, caop api, dicofre api, freguesia api, concelho api, distrito api, portugal reverse geocoding, caop reverse geocode" />
     <meta name="author" content="Iteração" />
     <meta name="robots" content="index,follow,max-image-preview:large" />
@@ -13,12 +13,12 @@
 
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Reverse Geocode API Portugal" />
-    <meta property="og:description" content="Official CAOP-based reverse geocoding for Portugal. Resolve coordinates into distrito, concelho, freguesia and DICOFRE." />
+    <meta property="og:description" content="Official CAOP-based reverse geocoding for mainland Portugal. Resolve coordinates into distrito, concelho, freguesia and DICOFRE." />
     <meta property="og:site_name" content="Reverse Geocode API" />
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Reverse Geocode API Portugal" />
-    <meta name="twitter:description" content="Official CAOP-based reverse geocoding for Portugal using CAOP administrative boundaries." />
+    <meta name="twitter:description" content="Official CAOP-based reverse geocoding for mainland Portugal using CAOP administrative boundaries." />
 
     <link rel="canonical" href="login.html" />
 
@@ -34,7 +34,7 @@
           "@context": "https://schema.org",
           "@type": "WebPage",
           "name": "Reverse Geocode API - Login",
-          "description": "Reverse Geocode API for Portugal using official CAOP administrative boundaries.",
+          "description": "Reverse Geocode API for mainland Portugal using official CAOP administrative boundaries.",
           "url": "login.html",
           "publisher": {
             "@type": "Organization",
@@ -52,7 +52,7 @@
             <div class="heroText">
                 <div class="eyebrow">
                     <span class="eyebrowDot" aria-hidden="true"></span>
-                    Portugal administrative reverse geocoding
+                    Mainland Portugal
                 </div>
 
                 <div class="brand">
@@ -61,7 +61,7 @@
                 </div>
 
                 <div class="subtitle">
-                    Resolve latitude and longitude into official Portuguese administrative data using
+                    Look up a location in mainland Portugal using
                     <strong>CAOP-based boundaries</strong>, returning <strong>distrito</strong>,
                     <strong>concelho</strong>, <strong>freguesia</strong> and <strong>DICOFRE</strong>.
                 </div>
@@ -70,55 +70,48 @@
 
         <section class="heroGrid">
             <div class="panel">
-                <h2 class="panelTitle">Objectives and characteristics</h2>
+                <h2 class="panelTitle">Coverage and access</h2>
                 <p class="panelText">
-                    This API was designed for systems that need reliable administrative mapping in Portugal.
-                    Instead of generic place names, it returns consistent territorial information aligned with
-                    official boundary data, making it suitable for integrations, data enrichment, validation,
-                    routing support and public or private digital services.
+                    The CAOP 2025 dataset covers 3,049 parishes in mainland Portugal. Madeira and the Azores are outside its coverage.
                 </p>
 
                 <div class="grid">
                     <article class="feature">
-                        <h3>Official administrative focus</h3>
+                        <h3>Coordinates</h3>
                         <p>
-                            Built around Portuguese administrative divisions, prioritising correct territorial
-                            identification over generic consumer-maps output.
+                            Send latitude and longitude in decimal degrees. The API returns the administrative area that covers the point.
                         </p>
                     </article>
 
                     <article class="feature">
                         <h3>DICOFRE included</h3>
                         <p>
-                            Returns the official INE code for the freguesia, which is highly useful for
-                            integrations, classification and downstream business processes.
+                            Keep the parish code as text. It can start with zero or contain letters, as in 0302FA.
                         </p>
                     </article>
 
                     <article class="feature">
                         <h3>Secure access</h3>
                         <p>
-                            Access is protected through Google or Microsoft sign-in and a generated client token,
-                            helping keep usage controlled and auditable.
+                            Sign in with Google or Microsoft. Use your email and client token for HTTP Basic authentication over HTTPS.
                         </p>
                     </article>
 
                     <article class="feature">
-                        <h3>Operational safeguards</h3>
+                        <h3>Request limits</h3>
                         <p>
-                            Includes request logging, rate limiting and controlled API access for reliable usage
-                            and safer public exposure.
+                            Each instance accepts up to 100 requests per client and 300 per IP per minute. Wait 60 seconds after a 429 response.
                         </p>
                     </article>
                 </div>
 
                 <div class="miniExample" aria-label="Example response">
-                    <div class="miniExampleHeader">Example result</div>
+                    <div class="miniExampleHeader">Example fields for lat=40.3479 and lon=-8.5941</div>
                     <div class="miniExampleBody">
 <pre>{
-  "dicofre": "060334",
-  "freguesia": "União das freguesias de Coimbra (Sé Nova, Santa Cruz, Almedina e São Bartolomeu)",
-  "concelho": "Coimbra",
+  "dicofre": "060225",
+  "freguesia": "Cantanhede",
+  "concelho": "Cantanhede",
   "distrito": "Coimbra"
 }</pre>
                     </div>
@@ -161,7 +154,7 @@
                 <div class="divider">or</div>
 
                 <div class="hint">
-                    Tip: if you already have an active session with your provider, you may only need to choose the account you want to use.
+                    If you already have an active session, you may only need to choose an account.
                 </div>
                 <div id="authStatus" class="authStatus" role="status" aria-live="polite"></div>
 

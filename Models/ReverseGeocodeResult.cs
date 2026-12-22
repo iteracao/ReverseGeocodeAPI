@@ -1,4 +1,4 @@
-﻿namespace ReverseGeocodeApi.Models;
+namespace ReverseGeocodeApi.Models;
 
 /// <summary>
 /// Reverse-geocoding response containing the administrative division identified for the supplied coordinates.
@@ -11,7 +11,7 @@ public sealed class ReverseGeocodeResult
     /// <summary>Dataset creation timestamp in UTC, when available from the dataset metadata.</summary>
     public string? DatasetCreatedAtUtc { get; set; }
 
-    /// <summary>Official DICOFRE code of the matched freguesia.</summary>
+    /// <summary>Official parish code. Preserve leading zeros and letters, for example 060225 or 0302FA.</summary>
     public string Dicofre { get; set; } = "";
 
     /// <summary>Freguesia name.</summary>

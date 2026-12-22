@@ -54,6 +54,7 @@ public static class WebApplicationExtensions
             {
                 return path.Equals("/") ||
                        path.Equals("/login") ||
+                       path.Equals("/tokens.html") ||
                        path.StartsWithSegments("/tokens") ||
                        path.StartsWithSegments("/auth") ||
                        path.StartsWithSegments("/logout");
@@ -128,7 +129,7 @@ public static class WebApplicationExtensions
 
         app.Use(async (ctx, next) =>
         {
-            if (ctx.Request.Path.StartsWithSegments("/tokens") &&
+            if ((ctx.Request.Path.Equals("/tokens.html") || ctx.Request.Path.StartsWithSegments("/tokens")) &&
                 ctx.User?.Identity?.IsAuthenticated != true)
             {
                 ctx.Response.Redirect($"{ctx.Request.PathBase}/login.html");
@@ -189,8 +190,12 @@ public static class WebApplicationExtensions
             await ctx.Response.WriteAsync(html, ctx.RequestAborted);
         });
 
+        // HTML is served only by the portal middleware, after the session check.
+        var staticTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+        staticTypes.Mappings.Remove(".html");
         app.UseStaticFiles(new StaticFileOptions
         {
+            ContentTypeProvider = staticTypes,
             OnPrepareResponse = ctx =>
             {
                 var extension = Path.GetExtension(ctx.File.Name);

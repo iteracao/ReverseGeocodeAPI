@@ -1,19 +1,28 @@
 @ReverseGeocodeApi_HostAddress = https://localhost:7099
-@basicAuth = Basic REPLACE_WITH_BASE64_EMAIL_COLON_GUID
+# Supply the Base64-encoded UTF-8 email:token in a private HTTP client environment.
+# Keep the real value outside this file and source control.
 
+### Health before or after dataset loading
 GET {{ReverseGeocodeApi_HostAddress}}/health
 Accept: application/json
 
-###
-
+### Active and available dataset editions
 GET {{ReverseGeocodeApi_HostAddress}}/api/v1/datasets
-Authorization: {{basicAuth}}
+Authorization: Basic {{basicCredentials}}
 Accept: application/json
 
-###
-
-GET {{ReverseGeocodeApi_HostAddress}}/api/v1/reverse-geocode?lat=40.2033&lon=-8.4103
-Authorization: {{basicAuth}}
+### CAOP 2025 returns Cantanhede, DICOFRE 060225
+GET {{ReverseGeocodeApi_HostAddress}}/api/v1/reverse-geocode?lat=40.3479&lon=-8.5941
+Authorization: Basic {{basicCredentials}}
 Accept: application/json
 
-###
+### Missing Basic header returns 401
+GET {{ReverseGeocodeApi_HostAddress}}/api/v1/datasets
+
+### Missing longitude returns 400
+GET {{ReverseGeocodeApi_HostAddress}}/api/v1/reverse-geocode?lat=40.3479
+Authorization: Basic {{basicCredentials}}
+
+### Outside mainland coverage returns 404
+GET {{ReverseGeocodeApi_HostAddress}}/api/v1/reverse-geocode?lat=0&lon=0
+Authorization: Basic {{basicCredentials}}
