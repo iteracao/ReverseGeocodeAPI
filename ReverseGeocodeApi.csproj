@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**;publish\**;App_Data\**;Logs\**;2027\**</DefaultItemExcludes>
-    <Version>1.0.8</Version>
+    <Version>1.0.9</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <RunTestsOnBuild>false</RunTestsOnBuild>

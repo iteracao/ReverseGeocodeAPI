@@ -9,7 +9,7 @@ district (*distrito*) and INE/DICOFRE code. The bundled CAOP 2025 dataset
 covers 3,049 parishes in mainland Portugal. Madeira and the Azores are outside
 its coverage.
 
-[Developer portal](https://reversegeocodeapi-hsadd5g3bjabbmft.westeurope-01.azurewebsites.net/) · [Deployment guide](DEPLOYMENT.md) · [Architecture and maintenance](AI_CONTEXT.md)
+[Cloud release 1.0.9](RELEASE_NOTES.md) · [Developer portal](https://reversegeocodeapi-hsadd5g3bjabbmft.westeurope-01.azurewebsites.net/) · [Deployment guide](DEPLOYMENT.md) · [Architecture and maintenance](AI_CONTEXT.md)
 
 ## Make a request
 

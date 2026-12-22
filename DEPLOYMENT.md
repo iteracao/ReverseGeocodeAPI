@@ -4,6 +4,10 @@ This guide covers the existing service with Google and Microsoft sign-in,
 HTTP Basic API access and SQLite. See the [API reference](README.md) for
 requests and responses.
 
+The [Cloud 1.0.9 checkpoint](RELEASE_NOTES.md) is identified by the Git tag
+`v1.0.9`. Creating or fetching this tag does not deploy the application.
+The Azure workflow requires a separate manual run.
+
 ## 1. Prepare the host
 
 - Build with the .NET 10 SDK. Install the latest serviced ASP.NET Core 10
@@ -72,6 +76,7 @@ dotnet restore ReverseGeocodeApi.sln
 dotnet build ReverseGeocodeApi.sln -c Release --no-restore
 dotnet test ReverseGeocodeApi.sln -c Release --no-build
 dotnet list ReverseGeocodeApi.sln package --vulnerable --include-transitive --no-restore
+dotnet list ReverseGeocodeApi.sln package --deprecated --include-transitive --no-restore
 dotnet publish ReverseGeocodeApi.csproj -c Release --no-build -o ./publish
 ```
 

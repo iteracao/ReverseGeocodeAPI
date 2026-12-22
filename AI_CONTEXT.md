@@ -5,6 +5,10 @@ Read [README.md](README.md) for the public contract and
 
 ## Runtime and ownership
 
+The Git tag `v1.0.9` marks the Cloud baseline on `master`. See the
+[release notes](RELEASE_NOTES.md) for the migration and regression checks.
+The public API remains at `/api/v1`.
+
 The solution contains an ASP.NET Core Web API and an xUnit test executable.
 Both target `net10.0`. The current service uses Google and Microsoft portal
 sign-in, SQLite token storage and HTTP Basic API credentials. Proposals under
