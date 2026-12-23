@@ -1,4 +1,6 @@
 @ReverseGeocodeApi_HostAddress = https://localhost:7099
+# Set the scheme and port to the selected binding. The local HTTP profile uses
+# http://localhost:5099. Use disposable credentials for unencrypted tests.
 # Supply the Base64-encoded UTF-8 email:token in a private HTTP client environment.
 # Keep the real value outside this file and source control.
 

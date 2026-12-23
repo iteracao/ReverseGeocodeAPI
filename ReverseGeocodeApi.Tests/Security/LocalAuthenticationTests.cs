@@ -22,7 +22,8 @@ public sealed class LocalAuthenticationTests
     private static readonly string[] ProtectedRoutes =
         ["/api/v1/datasets", "/api/v1/reverse-geocode", "/api/v1/parishes", "/api/v1/parishes/060225/geometry"];
 
-    private static async Task<WebApplication> StartAsync(string? email, string? token, string environment = "Production", string? dataRoot = null)
+    private static async Task<WebApplication> StartAsync(string? email, string? token, string environment = "Production",
+        string? dataRoot = null, int? httpsPort = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -34,6 +35,7 @@ public sealed class LocalAuthenticationTests
         builder.Logging.ClearProviders();
         builder.Configuration["Authentication:Email"] = email;
         builder.Configuration["Authentication:Token"] = token;
+        builder.Configuration["HTTPS_PORT"] = httpsPort?.ToString();
         // Keep the approved reference fixture independent of the edition selected for packaging.
         builder.Configuration["Caop:ActiveDataset"] = "CAOP2025";
         if (dataRoot != null) builder.Configuration["Caop:DataRoot"] = dataRoot;
@@ -55,6 +57,34 @@ public sealed class LocalAuthenticationTests
     private static void Authorize(HttpClient client) =>
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
             Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Email}:{Token}")));
+
+    [Theory]
+    [InlineData("http://localhost:8080")]
+    [InlineData("http://api.example.test:8080")]
+    [InlineData("https://localhost:8443")]
+    public async Task ClientSchemeIsPreservedWithBothBindings(string baseAddress)
+    {
+        await using var app = await StartAsync(Email, Token, httpsPort: 8443);
+        using var client = app.GetTestClient();
+        client.BaseAddress = new Uri(baseAddress);
+        using var health = await client.GetAsync("/health", Ct);
+        Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+        Assert.Null(health.Headers.Location);
+        Assert.False(health.Headers.Contains("Strict-Transport-Security"));
+        foreach (var route in ProtectedRoutes)
+        {
+            using var challenge = await client.GetAsync(route, Ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, challenge.StatusCode);
+            Assert.Null(challenge.Headers.Location);
+            Assert.Contains(challenge.Headers.WwwAuthenticate, h => h.Scheme == "Basic");
+        }
+        Authorize(client);
+        using var lookup = await client.GetAsync("/api/v1/reverse-geocode?lat=40.3479&lon=-8.5941", Ct);
+        Assert.Equal(HttpStatusCode.OK, lookup.StatusCode);
+        Assert.Null(lookup.Headers.Location);
+        using var result = JsonDocument.Parse(await lookup.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("060225", result.RootElement.GetProperty("dicofre").GetString());
+    }
 
     [Theory]
     [InlineData("Development")]

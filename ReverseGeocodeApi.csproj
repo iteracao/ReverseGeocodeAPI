@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <DefaultItemExcludes>$(DefaultItemExcludes);artifacts\**;publish\**;App_Data\**;Logs\**;2027\**;scripts\**</DefaultItemExcludes>
     <Product>ReverseGeocodeAPI Local</Product>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);1591</NoWarn>
     <RunTestsOnBuild>false</RunTestsOnBuild>

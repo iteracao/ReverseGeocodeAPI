@@ -3,16 +3,31 @@
 Resolve GPS coordinates to a parish (*freguesia*), municipality (*concelho*),
 district (*distrito*) and INE/DICOFRE code.
 
-Each release ships with a specific CAOP edition. Local 1.0.0 includes CAOP 2025,
+Each release ships with a specific CAOP edition. Local 1.0.1 includes CAOP 2025,
 covering 3,049 parishes in mainland Portugal. Madeira and the Azores are outside
 its coverage. Each new CAOP edition requires a separate installation.
 
 This .NET 10 edition is based on Cloud `v1.0.9`. It runs locally with one technical identity. See [installation and configuration](DEPLOYMENT.md).
 
+## Local IIS setup
+
+On Windows x64 with IIS and the .NET 10 Hosting Bundle, extract the verified
+`*-Manual.zip` from the release and follow `INSTALL.txt`. It includes a
+ready-to-copy folder named for the release, such as `ReverseGeocodeAPI-Local-1.0.1`.
+For guided setup, the optional `*-Setup.exe` includes the same application
+and data. See [local deployment](DEPLOYMENT.md#quick-install-on-this-pc).
+
+Use the scheme and port of the binding your client selects. For example, a site
+with HTTP on 8080 and HTTPS on 8443 accepts `http://localhost:8080/health` and
+`https://localhost:8443/health`. The Local API does not redirect between them.
+IIS and upstream proxies can still enforce their own policies. Basic credentials
+are unencrypted over HTTP. Use HTTP only for isolated local tests with disposable
+credentials and use HTTPS for network access.
+
 ## Quick start on Windows
 
 Use PowerShell 7 or later. The examples use the local HTTPS launch profile.
-For another installation, replace `$baseUri` with its HTTPS base URL, including
+For another installation, replace `$baseUri` with its configured base URL, including
 any application path and omitting the trailing slash. If you need to start
 the service first, see [Build and run](#build-and-run).
 
@@ -29,7 +44,7 @@ credentials. Outside Development, the site root returns 404.
 
 ### 2. Look up a location
 
-All four `/api/v1` routes use HTTP Basic over HTTPS. Run the following in
+All four `/api/v1` routes use HTTP Basic. For HTTPS, run the following in
 the same terminal. When prompted, use the technical email as the username
 and the GUID token as the password. Obtain them from the operator or, for
 local development, from your private `appsettings.Development.json`.
@@ -42,6 +57,13 @@ $location
 
 Expect HTTP 200, Cantanhede and DICOFRE `060225` with CAOP 2025.
 See the [complete JSON response](#coordinate-lookup) below.
+
+For an isolated HTTP test only, PowerShell 7 requires an explicit opt-in.
+Use a test identity and keep this command on loopback.
+
+```powershell
+Invoke-RestMethod -Uri 'http://localhost:8080/api/v1/datasets' -NoProxy -MaximumRedirection 0 -Authentication Basic -Credential (Get-Credential) -AllowUnencryptedAuthentication
+```
 
 ### 3. Check the dataset and retrieve the boundary
 

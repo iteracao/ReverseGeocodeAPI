@@ -44,6 +44,10 @@ Both target `net10.0`. Maintain the existing controllers, Problem Details, stand
 
 ## Authentication and request flow
 
+Local 1.0.1 leaves protocol selection to the host bindings and client URL.
+Keep API and health routes free of automatic scheme redirects and app-level
+HSTS. Use loopback bindings and disposable credentials for HTTP tests.
+
 The Basic middleware captures the technical credentials from `Authentication` at startup. Missing or invalid settings cause HTTP 424 for API requests. Use HTTP 401 for invalid caller credentials once configured. Keep `/health` public.
 API requests go through the IP limit, Basic validation, then the client
    limit. These in-memory limits are per process. Keep raw tokens out of

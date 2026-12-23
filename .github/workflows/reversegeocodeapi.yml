@@ -49,8 +49,7 @@ jobs:
             }
           }
 
-      - name: Package Windows x64
-        if: github.event_name != 'pull_request'
+      - name: Verify Windows x64 release ZIP, manual package and IIS installer
         shell: pwsh
         run: ./scripts/package.ps1
 
@@ -61,5 +60,7 @@ jobs:
           path: |
             artifacts/local/*.zip
             artifacts/local/*.zip.sha256
+            artifacts/local/*-Setup.exe
+            artifacts/local/*-Setup.exe.sha256
           if-no-files-found: error
           compression-level: 0

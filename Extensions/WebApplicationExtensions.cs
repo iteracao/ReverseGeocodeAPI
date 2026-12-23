@@ -15,9 +15,9 @@ public static class WebApplicationExtensions
         else
         {
             app.UseExceptionHandler("/error");
-            app.UseHsts();
         }
 
+        // The host owns transport policy. Preserve the protocol chosen by the API client.
         app.UseForwardedHeaders(new ForwardedHeadersOptions
         {
             ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto,
@@ -50,8 +50,6 @@ public static class WebApplicationExtensions
                 options.SwaggerEndpoint("./v1/swagger.json", "Reverse Geocode API v1");
             });
         }
-
-        app.UseHttpsRedirection();
 
         app.Use(async (ctx, next) =>
         {

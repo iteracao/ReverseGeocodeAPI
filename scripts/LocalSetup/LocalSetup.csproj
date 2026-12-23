@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DebugType>none</DebugType>
+    <Product>ReverseGeocodeAPI Local IIS Setup</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.Administration" Version="11.1.0" />
+    <EmbeddedResource Include="$(Payload)" LogicalName="local.zip" Condition="'$(Payload)' != ''" />
+    <AssemblyMetadata Include="PayloadSha256" Value="$(PayloadSha256)" />
+  </ItemGroup>
+  <Target Name="RequirePackage" BeforeTargets="Publish" Condition="!Exists('$(Payload)') or '$(PayloadSha256)' == ''">
+    <Error Text="Run scripts/build-setup.ps1 with a verified release ZIP." />
+  </Target>
+</Project>

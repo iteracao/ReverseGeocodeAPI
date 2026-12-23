@@ -81,6 +81,8 @@ try {
     if ($hash -ne (Get-FileHash $zip).Hash) { throw 'Artifact checksum mismatch.' }
     "$hash  $name" | Set-Content (Join-Path $out "$name.sha256") -Encoding utf8NoBOM
     Write-Host "$name ($((Get-Item $zip).Length) bytes) SHA256 $hash"
+    & (Join-Path $PSScriptRoot 'build-manual.ps1') -Zip (Join-Path $out $name) -Sha256 $hash
+    & (Join-Path $PSScriptRoot 'build-setup.ps1') -Zip (Join-Path $out $name) -Sha256 $hash
 } finally {
     Pop-Location
     if ($work.Parent.FullName -eq [IO.Path]::GetTempPath().TrimEnd([IO.Path]::DirectorySeparatorChar) -and

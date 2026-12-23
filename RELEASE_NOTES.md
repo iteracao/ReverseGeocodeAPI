@@ -1,4 +1,14 @@
-# ReverseGeocodeAPI Local 1.0.0
+# ReverseGeocodeAPI Local 1.0.1
+
+- IIS or Kestrel bindings determine the available protocols. API and health
+  requests keep the client's scheme. The application no longer redirects HTTP
+  to HTTPS or sends HSTS. Use HTTPS for real Basic credentials.
+- Manual and guided packages use a versioned folder, pool and IIS site. Setup
+  supports HTTPS, HTTP for loopback testing, or both on distinct ports.
+- The [deployment guide](DEPLOYMENT.md) covers Network Service permissions,
+  certificate selection and verification.
+
+## ReverseGeocodeAPI Local 1.0.0
 
 Based on the .NET 10 Cloud baseline `v1.0.9` at `1ab4c4d2ab2db8ab52e2d5776e2d2b94931e8191`.
 

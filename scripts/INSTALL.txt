@@ -1,0 +1,112 @@
+ReverseGeocodeAPI Local @VERSION@  |  Manual IIS installation
+@EDITION@  |  @COUNT@ parishes  |  Windows x64
+
+This package contains the ready-to-run application. No setup executable,
+build tools or database are needed. Perform the steps as an administrator.
+
+1. Prepare the computer
+
+   Enable IIS with IIS Management Console. Install the .NET 10 Hosting Bundle
+   after enabling IIS. If necessary, repair the bundle and restart Windows.
+   https://dotnet.microsoft.com/en-us/download/dotnet/10.0
+
+   Check the manual ZIP against its trusted SHA-256 before extracting.
+   Extract into an empty working directory. Copy the entire folder
+   @NAME@ to C:\ so web.config is directly under
+   C:\@NAME@. Never merge with an existing folder.
+   Use the same name for the folder, application pool and site.
+
+2. Set permissions before adding any credentials
+
+   In File Explorer, create Logs inside the application folder. Open the
+   folder's Properties > Security > Advanced. For this new application
+   folder only, disable inheritance. Keep Administrators and SYSTEM with
+   Full control. Remove broad grants such as Users and Authenticated Users.
+   Add NETWORK SERVICE with Read & execute for this folder, subfolders and
+   files. On Logs only, grant NETWORK SERVICE Modify.
+   Network Service is shared. Other processes under this identity can read
+   these settings. Use this deployment on a trusted local machine.
+
+3. Configure the API
+
+   In PowerShell, generate a unique password with [guid]::NewGuid().ToString()
+   In the installed appsettings.json, edit the existing Authentication section.
+   Set Email to your technical email and Token to the new GUID. Save both as
+   JSON strings. Leave the CAOP settings unchanged. Keep the token private.
+   Production is the default environment. Verify that DOTNET_ENVIRONMENT
+   and ASPNETCORE_ENVIRONMENT have no Development override for this site.
+
+4. Choose the IIS bindings
+
+   Select HTTPS (recommended), HTTP, or both. Each protocol uses its own
+   port. The client must use the matching scheme and port. Local 1.0.1
+   does not redirect HTTP to HTTPS. For HTTP alone, skip to step 5.
+   HTTP exposes Basic credentials in plain text. Use only disposable
+   credentials and loopback addresses for HTTP tests. Use HTTPS for normal use.
+
+   In IIS Manager > server > Server Certificates, look for a valid, trusted
+   localhost server certificate with a private key. Use it if available.
+   If a certificate is needed, run the following in elevated Windows
+   PowerShell as the account that will test the site. This creates a 30-day
+   certificate for local testing and trusts its public part for this user.
+
+   $cert = New-SelfSignedCertificate -DnsName localhost -CertStoreLocation Cert:\LocalMachine\My -FriendlyName '@NAME@ localhost (temporary)' -NotAfter (Get-Date).AddDays(30)
+   $file = Join-Path $env:TEMP "$($cert.Thumbprint).cer"
+   Export-Certificate -Cert $cert -FilePath $file | Out-Null
+   Import-Certificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\Root
+   $cert.Thumbprint
+
+   Only approve trust for the certificate you created. Record the thumbprint.
+   Reopen IIS Manager to refresh the list of certificates.
+
+5. Create the application pool
+
+   IIS Manager > Application Pools > Add Application Pool
+   Name                @NAME@
+   .NET CLR version    No Managed Code
+   Pipeline            Integrated
+   Advanced Settings > Enable 32-Bit Applications = False
+   Advanced Settings > Identity > Built-in account = NetworkService
+
+6. Create the website
+
+   IIS Manager > Sites > Add Website
+   Site name           @NAME@
+   Application pool    @NAME@
+   Physical path       C:\@NAME@
+   HTTPS example       https, 127.0.0.1, port 8443, localhost certificate
+   HTTP example        http, 127.0.0.1, port 8080, no certificate
+   Host name           empty, Require SNI unchecked
+
+   Choose a free port for each protocol. Add the first binding when creating
+   the site. Under Bindings > Add, repeat each chosen binding for [::1] with
+   the same port, using the same certificate for HTTPS. Keep both addresses.
+   For both protocols, use four bindings on the same site. To allow HTTP,
+   leave Require SSL and HTTP Redirect disabled for this site.
+   Do not select All Unassigned. Do not open the firewall.
+
+   Under Authentication, enable Anonymous Authentication and choose Edit >
+   Application pool identity. Disable IIS Basic and Windows Authentication
+   if installed. The application handles the Basic header. Start the site.
+
+7. Check the service
+
+   Open https://localhost:8443/health or http://localhost:8080/health using
+   the chosen protocol and port. Expect HTTP 200 on each configured binding.
+   If the browser warns about the certificate, fix trust before signing in.
+   The first response can say "starting" with zero records.
+
+   Replace /health with /api/v1/datasets in the browser. At the Basic
+   prompt, use the technical email as username and the GUID as password.
+   Expect @EDITION@. Refresh /health and check for "ok" and @COUNT@ records.
+   The site root and Swagger return 404 in Production. See README.md for
+   examples and DEPLOYMENT.md for further checks. Logs are under Logs.
+
+8. After testing
+
+   Stop the site and pool when no longer needed. Temporary certificates
+   expire after 30 days. Expiration does not remove them from Windows.
+   If you created one in step 4, first check that no other site uses it.
+   Remove only that thumbprint from Current User > Trusted Root Certification
+   Authorities (certmgr.msc) and Local Computer > Personal (certlm.msc).
+   Keep any pre-existing certificate. Never redistribute installed settings.
