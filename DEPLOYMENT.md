@@ -14,11 +14,11 @@ download's SHA-256 against a trusted release checksum. No SDK is required.
 
 1. Extract `*-Manual.zip` to a working directory. Open `INSTALL.txt`, which
    includes the certificate commands, IIS settings and verification steps.
-2. Copy the versioned folder to `C:\`. For Local 1.0.1 the path is
-   `C:\ReverseGeocodeAPI-Local-1.0.1`. Keep each version in its own folder.
-3. Restrict permissions before entering the technical email and a fresh GUID
+2. Copy the versioned folder to `C:\`. For Local 1.0.2 the path is
+   `C:\ReverseGeocodeAPI-Local-1.0.2`. Keep each version in its own folder.
+3. Restrict permissions before entering the technical email and a fresh API token
    in the installed `appsettings.json`. Use the permissions below.
-4. Create an IIS pool and site both named `ReverseGeocodeAPI-Local-1.0.1`.
+4. Create an IIS pool and site both named `ReverseGeocodeAPI-Local-1.0.2`.
    Set the pool identity to NetworkService. Set anonymous authentication
    to use the application pool identity. Choose the site bindings below.
 5. Test `/health`, sign in to `/api/v1/datasets` and refresh `/health`.
@@ -35,7 +35,7 @@ as Network Service can also read the credentials. Use a trusted local machine.
 Choose HTTPS, HTTP or both on one site. For each enabled protocol, bind both
 `127.0.0.1` and `[::1]` to the same port. Use different ports for different
 protocols. Clients must use the scheme and port from the binding they select.
-Local 1.0.1 does not redirect between protocols or emit HSTS. IIS, proxies and
+Local 1.0.2 does not redirect between protocols or emit HSTS. IIS, proxies and
 browser policies can still require HTTPS. If testing HTTP, keep Require SSL
 and HTTP Redirect off for this isolated test site.
 
@@ -62,14 +62,14 @@ site uses it. Expiration does not remove the entries. No firewall opening is nee
    HTTP-only setup skips certificates. For HTTPS, if no suitable trusted RSA
    certificate exists, setup creates the temporary certificate described above.
 3. Setup creates the protected directory, checks the API binary version, writes
-   a new GUID, sets Production and creates the pool, site and selected bindings.
+   a new random API token, sets Production and creates the pool, site and selected bindings.
 4. Setup checks both loopback addresses, the Basic challenge, credentials,
    active dataset and record count. It checks Cantanhede for CAOP 2025.
    Open the displayed health URL. Read the credentials from `Authentication`
    in the installed `appsettings.json` as an administrator. Keep the token private.
 
 To check the package and local prerequisites without installing, run
-`.\ReverseGeocodeAPI-Local-1.0.1-win-x64-Setup.exe --preview` in a terminal.
+`.\ReverseGeocodeAPI-Local-1.0.2-win-x64-Setup.exe --preview` in a terminal.
 Use `--preview --http` or `--preview --both` for the other modes. Setup
 suggests free ports starting at 8443 for HTTPS and 8080 for HTTP. Preview may
 need administrator access to read IIS.
@@ -93,7 +93,22 @@ access from other machines. The following manual steps are optional after setup.
 
 ## 2. Configure the technical identity
 
-Extract to a clean application directory. In the installed `appsettings.json`, fill in `Authentication:Email` and `Authentication:Token`. Use a valid technical email and a non-empty GUID generated outside the API. The distributed settings are empty. Keep source-controlled settings empty and restrict access to installed secrets. The process needs read access to application files and the CAOP data.
+Extract to a clean application directory. In the installed `appsettings.json`, fill in `Authentication:Email` and `Authentication:Token`. Use a valid technical email and a unique API token. The distributed settings are empty. Keep source-controlled settings empty and restrict access to installed secrets. The process needs read access to application files and the CAOP data.
+
+Guided setup generates a 64-character random key without a prefix. For a
+manual installation, run this in a private PowerShell 7.4+ session and copy
+the result into `Authentication:Token`.
+
+```powershell
+$alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~!@#$%&*+=?'
+-join (1..64 | ForEach-Object { $alphabet[[Security.Cryptography.RandomNumberGenerator]::GetInt32($alphabet.Length)] })
+```
+
+API keys are case-sensitive and require at least 32 characters. Use only
+`A-Z`, `a-z`, `0-9` and `-_.~!@#$%&*+=?`. The colon is reserved for the
+separator between the email and token in Basic authentication.
+Values that parse as GUIDs retain the original GUID comparison rules.
+The all-zero GUID is invalid.
 
 The standard optional `appsettings.{Environment}.json` overrides base values. Environment variables `Authentication__Email` and `Authentication__Token` override JSON. No external configuration path is required. Recycle the pool after rotating credentials.
 

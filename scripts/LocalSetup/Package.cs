@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.Encodings.Web;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
@@ -70,7 +71,12 @@ internal sealed record Package(string Release, string Edition, int Records, stri
         var settings = JsonNode.Parse(File.ReadAllText(file))!;
         settings["Authentication"]!["Email"] = email;
         settings["Authentication"]!["Token"] = token;
-        File.WriteAllText(file, settings.ToJsonString(new() { WriteIndented = true }));
+        // This is a standalone JSON file. Keep '+' and '&' readable when copying the token.
+        File.WriteAllText(file, settings.ToJsonString(new()
+        {
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        }));
 
         string web = Path.Combine(folder, "web.config");
         var config = XDocument.Load(web);

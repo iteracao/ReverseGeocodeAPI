@@ -20,9 +20,10 @@ public sealed class BasicClientTokenMiddleware
         _logger = logger;
         // Conventional middleware is constructed once when the pipeline starts.
         var email = configuration["Authentication:Email"]?.Trim().ToLowerInvariant();
+        var token = ApiTokenFormat.Normalize(configuration["Authentication:Token"]);
         if (!string.IsNullOrWhiteSpace(email) && !email.Contains(':') &&
             System.Net.Mail.MailAddress.TryCreate(email, out var address) && address.Address == email &&
-            Guid.TryParse(configuration["Authentication:Token"], out var token) && token != Guid.Empty)
+            token is not null)
         {
             _credentialHash = CredentialHash(email, token);
         }
@@ -118,12 +119,12 @@ public sealed class BasicClientTokenMiddleware
         }
 
         var email = decoded[..idx].Trim().ToLowerInvariant();
-        var guidText = decoded[(idx + 1)..].Trim();
+        var token = ApiTokenFormat.Normalize(decoded[(idx + 1)..]);
 
-        if (!Guid.TryParse(guidText, out var guid))
+        if (token is null)
         {
             _logger.LogWarning(
-                "Invalid GUID in Basic auth on {Method} {Path}",
+                "Invalid token format in Basic auth on {Method} {Path}",
                 ctx.Request.Method,
                 ctx.Request.Path);
 
@@ -140,7 +141,7 @@ public sealed class BasicClientTokenMiddleware
             return;
         }
 
-        if (!CryptographicOperations.FixedTimeEquals(_credentialHash, CredentialHash(email, guid)))
+        if (!CryptographicOperations.FixedTimeEquals(_credentialHash, CredentialHash(email, token)))
         {
             _logger.LogWarning(
                 "API authentication failed on {Method} {Path}",
@@ -161,8 +162,7 @@ public sealed class BasicClientTokenMiddleware
         }
 
         // Keep the credential out of claims, cache keys and structured log properties.
-        var clientKey = $"client:{email}:{Convert.ToHexString(SHA256.HashData(guid.ToByteArray()))}";
-        ctx.Items[HttpContextItemKeys.ApiRateLimitKey] = clientKey;
+        ctx.Items[HttpContextItemKeys.ApiRateLimitKey] = $"client:{email}";
 
         var claims = new List<Claim>
         {
@@ -182,6 +182,6 @@ public sealed class BasicClientTokenMiddleware
         await _next(ctx);
     }
 
-    private static byte[] CredentialHash(string email, Guid token) =>
-        SHA256.HashData(Encoding.UTF8.GetBytes($"{email}:{token:D}"));
+    private static byte[] CredentialHash(string email, string token) =>
+        SHA256.HashData(Encoding.UTF8.GetBytes($"{email}:{token}"));
 }

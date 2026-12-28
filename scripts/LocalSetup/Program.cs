@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Net.Mail;
+using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
+using ReverseGeocodeApi.Security;
 
 internal static class Program
 {
@@ -57,7 +59,7 @@ internal static class Program
             if (string.IsNullOrEmpty(email)) email = "api@localhost.local";
             if (email.Contains(':') || !MailAddress.TryCreate(email, out var address) || address.Address != email)
                 throw new ArgumentException("Enter a valid email address without a display name.");
-            Console.WriteLine("Setup will generate a new GUID and store it in the restricted appsettings.json.");
+            Console.WriteLine("Setup will generate a random API token and store it in the restricted appsettings.json.");
             Console.Write("Install with these settings? [y/N] ");
             if (!string.Equals(Console.ReadLine()?.Trim(), "y", StringComparison.OrdinalIgnoreCase))
             {
@@ -70,7 +72,7 @@ internal static class Program
             {
                 using var created = needsCertificate && existing == null ? LocalCertificate.Create(package.Name, rollback) : null;
                 var cert = existing ?? created;
-                string token = Guid.NewGuid().ToString();
+                string token = GenerateToken();
                 setup.Install(stream, endpoints, email, token, cert?.GetCertHash(), rollback);
                 foreach (var endpoint in endpoints)
                 {
@@ -135,14 +137,20 @@ internal static class Program
         return endpoints;
     }
 
+    private static string GenerateToken() =>
+        RandomNumberGenerator.GetString(ApiTokenFormat.Alphabet, ApiTokenFormat.GeneratedLength);
+
     private static void CheckExtraction(Package package, Stream stream)
     {
         var temp = Directory.CreateTempSubdirectory("ReverseGeocodeAPI-check-");
         try
         {
-            string token = Guid.NewGuid().ToString();
+            string token = ApiTokenFormat.Symbols + GenerateToken()[ApiTokenFormat.Symbols.Length..];
             package.Extract(stream, temp.FullName, "check@example.invalid", token);
-            var settings = JsonNode.Parse(File.ReadAllText(Path.Combine(temp.FullName, "appsettings.json")))!;
+            string json = File.ReadAllText(Path.Combine(temp.FullName, "appsettings.json"));
+            if (!json.Contains(token, StringComparison.Ordinal) || ApiTokenFormat.Normalize(token) != token)
+                throw new InvalidDataException("The generated API token must be directly usable from appsettings.json.");
+            var settings = JsonNode.Parse(json)!;
             var auth = settings["Authentication"];
             var variables = XDocument.Load(Path.Combine(temp.FullName, "web.config")).Descendants("environmentVariable");
             if ((string?)auth?["Token"] != token || (string?)auth?["Email"] != "check@example.invalid"

@@ -29,9 +29,16 @@ build tools or database are needed. Perform the steps as an administrator.
 
 3. Configure the API
 
-   In PowerShell, generate a unique password with [guid]::NewGuid().ToString()
+   Generate a random 64-character API token in a private PowerShell 7.4+ session.
+
+   $alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.~!@#$%&*+=?'
+   -join (1..64 | ForEach-Object { $alphabet[[Security.Cryptography.RandomNumberGenerator]::GetInt32($alphabet.Length)] })
+
+   Keys are case-sensitive and require at least 32 characters. Use only
+   A-Z, a-z, 0-9 and the symbols -_.~!@#$%&*+=? without spaces or a prefix.
+   Existing non-empty GUIDs are also supported.
    In the installed appsettings.json, edit the existing Authentication section.
-   Set Email to your technical email and Token to the new GUID. Save both as
+   Set Email to your technical email and Token to the generated key. Save both as
    JSON strings. Leave the CAOP settings unchanged. Keep the token private.
    Production is the default environment. Verify that DOTNET_ENVIRONMENT
    and ASPNETCORE_ENVIRONMENT have no Development override for this site.
@@ -39,7 +46,7 @@ build tools or database are needed. Perform the steps as an administrator.
 4. Choose the IIS bindings
 
    Select HTTPS (recommended), HTTP, or both. Each protocol uses its own
-   port. The client must use the matching scheme and port. Local 1.0.1
+   port. The client must use the matching scheme and port. Local @VERSION@
    does not redirect HTTP to HTTPS. For HTTP alone, skip to step 5.
    HTTP exposes Basic credentials in plain text. Use only disposable
    credentials and loopback addresses for HTTP tests. Use HTTPS for normal use.
@@ -97,7 +104,7 @@ build tools or database are needed. Perform the steps as an administrator.
    The first response can say "starting" with zero records.
 
    Replace /health with /api/v1/datasets in the browser. At the Basic
-   prompt, use the technical email as username and the GUID as password.
+   prompt, use the technical email as username and the token as password.
    Expect @EDITION@. Refresh /health and check for "ok" and @COUNT@ records.
    The site root and Swagger return 404 in Production. See README.md for
    examples and DEPLOYMENT.md for further checks. Logs are under Logs.

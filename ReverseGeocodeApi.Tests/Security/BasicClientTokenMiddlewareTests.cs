@@ -54,7 +54,7 @@ public sealed class BasicClientTokenMiddlewareTests
     }
 
     [Fact]
-    public async Task InvalidGuid_Returns401_WithExpectedProblemCode()
+    public async Task ShortToken_Returns401_WithExpectedProblemCode()
     {
         var middleware = CreateMiddleware(_ => Task.CompletedTask);
         var ctx = CreateContext();
@@ -90,16 +90,18 @@ public sealed class BasicClientTokenMiddlewareTests
         Assert.Equal(Email, ctx.User.FindFirstValue(ClaimTypes.Email));
     }
 
-    [Fact]
-    public async Task ClientLimit_RejectsRequestWithoutLoggingToken()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClientLimit_RejectsRequestWithoutLoggingToken(bool useApiKey)
     {
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var logger = new CaptureLogger();
         var problems = new ProblemFactory();
         var limiter = new PostAuthClientRateLimitMiddleware(_ => Task.CompletedTask, logger, cache,
             Options.Create(new RateLimitingOptions()));
-        var middleware = CreateMiddleware(ctx => limiter.InvokeAsync(ctx, problems));
-        var token = Token;
+        var token = useApiKey ? $"{Token:N}-_.~!@#$%&*+=?" : Token.ToString();
+        var middleware = CreateMiddleware(ctx => limiter.InvokeAsync(ctx, problems), token);
         var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Email}:{token}"));
 
         for (var i = 1; i <= 101; i++)
@@ -107,9 +109,9 @@ public sealed class BasicClientTokenMiddlewareTests
             var ctx = CreateContext();
             ctx.Request.Headers.Authorization = "Basic " + encoded;
             await middleware.InvokeAsync(ctx, problems);
-            Assert.DoesNotContain(ctx.User.Claims, claim => claim.Value.Contains(token.ToString()));
+            Assert.DoesNotContain(ctx.User.Claims, claim => claim.Value.Contains(token));
             var key = Assert.IsType<string>(ctx.Items[HttpContextItemKeys.ApiRateLimitKey]);
-            Assert.DoesNotContain(token.ToString(), key);
+            Assert.DoesNotContain(token, key);
             if (i <= 100)
             {
                 Assert.Equal(StatusCodes.Status200OK, ctx.Response.StatusCode);
@@ -122,7 +124,7 @@ public sealed class BasicClientTokenMiddlewareTests
         }
 
         var message = Assert.Single(logger.Messages);
-        Assert.DoesNotContain(token.ToString(), message);
+        Assert.DoesNotContain(token, message);
         Assert.DoesNotContain(encoded, message);
     }
 
@@ -135,7 +137,7 @@ public sealed class BasicClientTokenMiddlewareTests
             Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
     }
 
-    private static BasicClientTokenMiddleware CreateMiddleware(RequestDelegate next)
+    private static BasicClientTokenMiddleware CreateMiddleware(RequestDelegate next, string? token = null)
     {
         return new BasicClientTokenMiddleware(
             next,
@@ -143,7 +145,7 @@ public sealed class BasicClientTokenMiddlewareTests
             new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Authentication:Email"] = Email,
-                ["Authentication:Token"] = Token.ToString()
+                ["Authentication:Token"] = token ?? Token.ToString()
             }).Build());
     }
 

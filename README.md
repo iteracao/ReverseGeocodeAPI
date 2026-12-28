@@ -3,7 +3,7 @@
 Resolve GPS coordinates to a parish (*freguesia*), municipality (*concelho*),
 district (*distrito*) and INE/DICOFRE code.
 
-Each release ships with a specific CAOP edition. Local 1.0.1 includes CAOP 2025,
+Each release ships with a specific CAOP edition. Local 1.0.2 includes CAOP 2025,
 covering 3,049 parishes in mainland Portugal. Madeira and the Azores are outside
 its coverage. Each new CAOP edition requires a separate installation.
 
@@ -13,7 +13,7 @@ This .NET 10 edition is based on Cloud `v1.0.9`. It runs locally with one techni
 
 On Windows x64 with IIS and the .NET 10 Hosting Bundle, extract the verified
 `*-Manual.zip` from the release and follow `INSTALL.txt`. It includes a
-ready-to-copy folder named for the release, such as `ReverseGeocodeAPI-Local-1.0.1`.
+ready-to-copy folder named for the release, such as `ReverseGeocodeAPI-Local-1.0.2`.
 For guided setup, the optional `*-Setup.exe` includes the same application
 and data. See [local deployment](DEPLOYMENT.md#quick-install-on-this-pc).
 
@@ -46,7 +46,7 @@ credentials. Outside Development, the site root returns 404.
 
 All four `/api/v1` routes use HTTP Basic. For HTTPS, run the following in
 the same terminal. When prompted, use the technical email as the username
-and the GUID token as the password. Obtain them from the operator or, for
+and the API token as the password. Obtain them from the operator or, for
 local development, from your private `appsettings.Development.json`.
 
 ```powershell
@@ -86,7 +86,7 @@ longitude, latitude order.
 ### Swagger in Development
 
 Open [Swagger UI](https://localhost:7099/swagger/index.html) or the site root.
-Select **Authorize**, enter the technical email and GUID, then select
+Select **Authorize**, enter the technical email and token, then select
 **Try it out** on an operation. For the lookup, enter `40.3479` for `lat`
 and `-8.5941` for `lon`, then select **Execute**.
 The OpenAPI document is available at `/swagger/v1/swagger.json` in Development only.
@@ -96,6 +96,11 @@ The OpenAPI document is available at `/swagger/v1/swagger.json` in Development o
 Send `Authorization: Basic base64(email:token)` over HTTPS. Encode the UTF-8
 bytes of the email, a colon and the token together. Keep the token and
 encoded header out of source control, URLs, logs and support messages.
+
+Existing non-empty GUIDs remain valid. New API keys are case-sensitive and
+require at least 32 characters. Use only `A-Z`, `a-z`, `0-9` and
+`-_.~!@#$%&*+=?`. No prefix is required. Copy the full key without spaces. See the
+[installation guide](DEPLOYMENT.md#2-configure-the-technical-identity) for key generation.
 
 ## API reference
 

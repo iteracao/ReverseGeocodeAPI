@@ -11,6 +11,7 @@
     <Product>ReverseGeocodeAPI Local IIS Setup</Product>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\..\Security\ApiTokenFormat.cs" Link="Security\ApiTokenFormat.cs" />
     <PackageReference Include="Microsoft.Web.Administration" Version="11.1.0" />
     <EmbeddedResource Include="$(Payload)" LogicalName="local.zip" Condition="'$(Payload)' != ''" />
     <AssemblyMetadata Include="PayloadSha256" Value="$(PayloadSha256)" />

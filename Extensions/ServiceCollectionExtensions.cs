@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using ReverseGeocodeApi.Models;
+using ReverseGeocodeApi.Security;
 using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace ReverseGeocodeApi.Extensions;
@@ -89,7 +90,7 @@ public static class ServiceCollectionExtensions
             {
                 Title = "Reverse Geocode API",
                 Version = "v1",
-                Description = "Resolve mainland Portugal coordinates using CAOP boundaries. Use HTTP Basic over HTTPS with your email and GUID token. " +
+                Description = "Resolve mainland Portugal coordinates using CAOP boundaries. Use HTTP Basic over HTTPS with your email and API token. " +
                     $"Each instance allows {limits.Value.RequestsPerClientPerMinute} requests per client and {limits.Value.RequestsPerIpPerMinute} per IP per minute."
             });
 
@@ -114,7 +115,8 @@ public static class ServiceCollectionExtensions
             {
                 Type = SecuritySchemeType.Http,
                 Scheme = "basic",
-                Description = "Username = configured technical e-mail. Password = configured GUID token."
+                Description = "Username = configured technical e-mail. Password = non-empty GUID or case-sensitive API key. " +
+                    $"Use at least {ApiTokenFormat.MinimumLength} characters from A-Z, a-z, 0-9 and `{ApiTokenFormat.Symbols}`."
             });
 
             options.AddSecurityRequirement(document => new OpenApiSecurityRequirement

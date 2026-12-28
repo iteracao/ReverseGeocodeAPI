@@ -10,7 +10,7 @@ using ReverseGeocodeApi.Services;
 /// </summary>
 /// <remarks>
 /// All endpoints under <c>/api/v1</c> require HTTP Basic authentication.
-/// Use the configured technical e-mail as the Basic username and the configured GUID token as the Basic password.
+/// Use the configured technical e-mail as the Basic username and the configured API token as the Basic password.
 /// Error responses use RFC 7807 Problem Details JSON with <c>category</c> and <c>code</c> extensions.
 /// </remarks>
 [ApiController]

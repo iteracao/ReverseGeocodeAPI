@@ -57,9 +57,9 @@ public sealed class LocalAuthenticationTests
         return client;
     }
 
-    private static void Authorize(HttpClient client) =>
+    private static void Authorize(HttpClient client, string? token = null) =>
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic",
-            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Email}:{Token}")));
+            Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Email}:{token ?? Token}")));
 
     [Theory]
     [InlineData("http://localhost:8080")]
@@ -167,11 +167,38 @@ public sealed class LocalAuthenticationTests
     }
 
     [Theory]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYZ1234@!")]
+    [InlineData("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")]
+    [InlineData("AbC-_.~!@#$%&*+=?0123456789zyxwvutsrqponmlkjihgfedcba")]
+    public async Task ApiKey_RequiresExactMatchAndPreservesSymbols(string token)
+    {
+        await using var app = await StartAsync(Email, token);
+        using var client = Client(app);
+        foreach (var incorrect in new[] { token.ToLowerInvariant(), token + "!", token + ":", " " + token, token + " " })
+        {
+            Authorize(client, incorrect);
+            using var rejected = await client.GetAsync("/api/v1/datasets", Ct);
+            Assert.Equal(HttpStatusCode.Unauthorized, rejected.StatusCode);
+            Assert.DoesNotContain(token, await rejected.Content.ReadAsStringAsync(Ct));
+        }
+
+        Authorize(client, token);
+        using var accepted = await client.GetAsync("/api/v1/datasets", Ct);
+        Assert.Equal(HttpStatusCode.OK, accepted.StatusCode);
+    }
+
+    [Theory]
     [InlineData("missing")]
     [InlineData("email")]
     [InlineData("token")]
     [InlineData("malformed")]
     [InlineData("empty-guid")]
+    [InlineData("short-key")]
+    [InlineData("space")]
+    [InlineData("control")]
+    [InlineData("colon")]
+    [InlineData("slash")]
+    [InlineData("non-ascii")]
     public async Task UnavailableCredentials_Return424WithoutAffectingPublicHealth(string scenario)
     {
         var email = scenario is "email" or "missing" ? null : Email;
@@ -181,6 +208,12 @@ public sealed class LocalAuthenticationTests
             "token" => " ",
             "malformed" => "invalid",
             "empty-guid" => Guid.Empty.ToString(),
+            "short-key" => new string('x', 31),
+            "space" => $"x {Token}",
+            "control" => $"x{Token}\n",
+            "colon" => $"x:{Token}",
+            "slash" => $"x/{Token}",
+            "non-ascii" => $"ç{Token}",
             _ => Token
         };
         await using var app = await StartAsync(email, token);
