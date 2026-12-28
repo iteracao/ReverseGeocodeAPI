@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NetTopologySuite.Geometries;
 using ReverseGeocodeApi.Services;
 using ReverseGeocodeApi.Controllers;
@@ -23,7 +24,7 @@ public sealed class LocalAuthenticationTests
         ["/api/v1/datasets", "/api/v1/reverse-geocode", "/api/v1/parishes", "/api/v1/parishes/060225/geometry"];
 
     private static async Task<WebApplication> StartAsync(string? email, string? token, string environment = "Production",
-        string? dataRoot = null, int? httpsPort = null)
+        string? dataRoot = null, int? httpsPort = null, int? ipLimit = null, int? clientLimit = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
@@ -39,6 +40,8 @@ public sealed class LocalAuthenticationTests
         // Keep the approved reference fixture independent of the edition selected for packaging.
         builder.Configuration["Caop:ActiveDataset"] = "CAOP2025";
         if (dataRoot != null) builder.Configuration["Caop:DataRoot"] = dataRoot;
+        if (ipLimit.HasValue) builder.Configuration["RateLimiting:RequestsPerIpPerMinute"] = ipLimit.ToString();
+        if (clientLimit.HasValue) builder.Configuration["RateLimiting:RequestsPerClientPerMinute"] = clientLimit.ToString();
         builder.Services.AddReverseGeocodeServices();
         var app = builder.Build();
         app.UseReverseGeocodePipeline();
@@ -118,9 +121,9 @@ public sealed class LocalAuthenticationTests
     [Fact]
     public async Task IpLimit_AppliesBeforeAuthenticationAndExcludesHealth()
     {
-        await using var app = await StartAsync(Email, Token);
+        await using var app = await StartAsync(Email, Token, ipLimit: 3);
         using var client = Client(app);
-        for (var i = 0; i < 300; i++)
+        for (var i = 0; i < 3; i++)
         {
             using var attempt = await client.GetAsync("/api/v1/datasets", Ct);
             Assert.Equal(HttpStatusCode.Unauthorized, attempt.StatusCode);
@@ -132,6 +135,35 @@ public sealed class LocalAuthenticationTests
         Assert.Equal("rate_limit_ip_exceeded", problem.RootElement.GetProperty("code").GetString());
         using var health = await client.GetAsync("/health", Ct);
         Assert.Equal(HttpStatusCode.OK, health.StatusCode);
+    }
+
+    [Fact]
+    public async Task ClientLimit_IsSharedAcrossRoutesAndShownInSwagger()
+    {
+        await using var app = await StartAsync(Email, Token, "Development", ipLimit: 7, clientLimit: 2);
+        using var client = Client(app);
+        Authorize(client);
+        using var first = await client.GetAsync("/api/v1/datasets", Ct);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        using var second = await client.GetAsync("/api/v1/reverse-geocode?lat=0&lon=0", Ct);
+        Assert.Equal(HttpStatusCode.NotFound, second.StatusCode);
+        using var response = await client.GetAsync("/api/v1/datasets", Ct);
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(TimeSpan.FromMinutes(1), response.Headers.RetryAfter?.Delta);
+        using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("rate_limit_client_exceeded", problem.RootElement.GetProperty("code").GetString());
+        var swagger = await client.GetStringAsync("/swagger/v1/swagger.json", Ct);
+        Assert.Contains("2 requests per client and 7 per IP per minute", swagger);
+    }
+
+    [Theory]
+    [InlineData(0, 1, "RequestsPerIpPerMinute")]
+    [InlineData(1, -1, "RequestsPerClientPerMinute")]
+    public async Task InvalidLimits_PreventStartup(int ip, int client, string setting)
+    {
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(() =>
+            StartAsync(Email, Token, ipLimit: ip, clientLimit: client));
+        Assert.Contains("RateLimiting:" + setting, error.Message);
     }
 
     [Theory]

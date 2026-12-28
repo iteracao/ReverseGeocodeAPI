@@ -6,7 +6,9 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using ReverseGeocodeApi.Extensions;
+using ReverseGeocodeApi.Models;
 using ReverseGeocodeApi.Security;
 
 namespace ReverseGeocodeApi.Tests.Security;
@@ -94,7 +96,8 @@ public sealed class BasicClientTokenMiddlewareTests
         using var cache = new MemoryCache(new MemoryCacheOptions());
         var logger = new CaptureLogger();
         var problems = new ProblemFactory();
-        var limiter = new PostAuthClientRateLimitMiddleware(_ => Task.CompletedTask, logger, cache);
+        var limiter = new PostAuthClientRateLimitMiddleware(_ => Task.CompletedTask, logger, cache,
+            Options.Create(new RateLimitingOptions()));
         var middleware = CreateMiddleware(ctx => limiter.InvokeAsync(ctx, problems));
         var token = Token;
         var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{Email}:{token}"));

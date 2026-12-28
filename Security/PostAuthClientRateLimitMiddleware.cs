@@ -1,6 +1,8 @@
 using System.Threading.RateLimiting;
 using ReverseGeocodeApi.Extensions;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Options;
+using ReverseGeocodeApi.Models;
 
 namespace ReverseGeocodeApi.Security;
 
@@ -9,15 +11,18 @@ public sealed class PostAuthClientRateLimitMiddleware
     private readonly RequestDelegate _next;
     private readonly ILogger<PostAuthClientRateLimitMiddleware> _logger;
     private readonly IMemoryCache _cache;
+    private readonly int _clientLimit;
 
     public PostAuthClientRateLimitMiddleware(
         RequestDelegate next,
         ILogger<PostAuthClientRateLimitMiddleware> logger,
-        IMemoryCache cache)
+        IMemoryCache cache,
+        IOptions<RateLimitingOptions> limits)
     {
         _next = next;
         _logger = logger;
         _cache = cache;
+        _clientLimit = limits.Value.RequestsPerClientPerMinute;
     }
 
     public async Task InvokeAsync(HttpContext ctx, ProblemFactory problemFactory)
@@ -69,7 +74,7 @@ public sealed class PostAuthClientRateLimitMiddleware
 
             return new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 100,
+                PermitLimit = _clientLimit,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
                 AutoReplenishment = true

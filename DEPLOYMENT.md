@@ -101,6 +101,31 @@ An unavailable identity leaves the process running. Protected requests return `4
 
 The application creates `Logs` at startup. If the root is read-only, pre-create `Logs` and grant Modify to the dedicated pool identity only on that subdirectory. Verify daily `Logs/api-*.log` output and the default retention of 30 files. Keep logs and installed settings outside any redistribution.
 
+### Request limits
+
+Set the following section in the installed `appsettings.json`. These are the
+values supplied with Local.
+
+```json
+{
+  "RateLimiting": {
+    "RequestsPerIpPerMinute": 3000,
+    "RequestsPerClientPerMinute": 1000
+  }
+}
+```
+
+Each value must be a positive integer. If a key is missing, the application
+uses the previous limit for that key (300 per IP or 100 per client).
+Environment variables `RateLimiting__RequestsPerIpPerMinute` and
+`RateLimiting__RequestsPerClientPerMinute` override JSON. Recycle the IIS
+pool or restart the process after changes.
+
+Each process counts API requests per IP before authentication and per
+technical identity after authentication. All callers sharing the credentials
+share the client quota, even across different IPs. Each counter uses a fixed
+one-minute window. The public `/health` endpoint is exempt.
+
 ## 3. Build and package
 
 Run these commands from the solution root in a clean checkout.
@@ -150,7 +175,7 @@ start `dotnet ReverseGeocodeApi.dll` under the service identity.
 - [ ] Confirm `ok` and 3,049 loaded records for CAOP 2025. Verify the [reference lookup](README.md), the parish list and the GeoJSON boundary for `060225`.
 - [ ] In Production, verify that `/`, `/tokens.html`, `/swagger/index.html` and `/swagger/v1/swagger.json` return 404. Use `/health` for availability checks.
 - [ ] In a controlled test, confirm 429 and `Retry-After: 60` when a fixed
-      one-minute window exceeds 300 requests per IP or 100 per client.
+      one-minute window exceeds the configured IP or client limit.
       Check that no API token appears in rate-limit warnings.
 
 ## 5. Roll back

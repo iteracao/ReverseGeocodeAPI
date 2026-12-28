@@ -200,9 +200,12 @@ For a 401, check the credentials sent by the client. For a 424, ask the
 operator to verify the [service settings](DEPLOYMENT.md#2-configure-the-technical-identity)
 and restart the application.
 
-Each application instance allows 300 API requests per IP and 100 per
-authenticated client in fixed one-minute windows. Both limits apply. All callers using the single technical identity share the client limit.
-The IP limit includes failed authentication attempts.
+The Local package sets limits of 3,000 requests per IP and 1,000 per
+authenticated client in fixed one-minute windows per instance. Both limits
+apply. All callers using the single technical identity share the client
+limit. The IP limit includes failed authentication attempts.
+[Configure both limits](DEPLOYMENT.md#request-limits) in `appsettings.json`
+and restart the application to apply changes.
 
 ## Build and run
 

@@ -1,8 +1,10 @@
 using System.Reflection;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 using Microsoft.OpenApi;
 using ReverseGeocodeApi.Models;
+using Swashbuckle.AspNetCore.SwaggerGen;
 
 namespace ReverseGeocodeApi.Extensions;
 
@@ -26,8 +28,16 @@ public static class ServiceCollectionExtensions
 
         services.AddMemoryCache();
 
-        services.AddRateLimiter(options =>
+        services.AddOptions<RateLimitingOptions>()
+            .BindConfiguration("RateLimiting")
+            .Validate(o => o.RequestsPerIpPerMinute > 0, "RateLimiting:RequestsPerIpPerMinute must be positive.")
+            .Validate(o => o.RequestsPerClientPerMinute > 0, "RateLimiting:RequestsPerClientPerMinute must be positive.")
+            .ValidateOnStart();
+
+        services.AddRateLimiter();
+        services.AddOptions<RateLimiterOptions>().Configure<IOptions<RateLimitingOptions>>((options, limits) =>
         {
+            var ipLimit = limits.Value.RequestsPerIpPerMinute;
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(httpContext =>
             {
@@ -37,7 +47,7 @@ public static class ServiceCollectionExtensions
                     partitionKey: ipKey,
                     factory: _ => new FixedWindowRateLimiterOptions
                     {
-                        PermitLimit = 300,
+                        PermitLimit = ipLimit,
                         Window = TimeSpan.FromMinutes(1),
                         QueueLimit = 0,
                         AutoReplenishment = true
@@ -72,13 +82,15 @@ public static class ServiceCollectionExtensions
         });
 
         services.AddEndpointsApiExplorer();
-        services.AddSwaggerGen(options =>
+        services.AddSwaggerGen();
+        services.AddOptions<SwaggerGenOptions>().Configure<IOptions<RateLimitingOptions>>((options, limits) =>
         {
             options.SwaggerDoc("v1", new OpenApiInfo
             {
                 Title = "Reverse Geocode API",
                 Version = "v1",
-                Description = "Resolve mainland Portugal coordinates using CAOP boundaries. Use HTTP Basic over HTTPS with your email and GUID token. Each instance allows 100 requests per client and 300 per IP per minute."
+                Description = "Resolve mainland Portugal coordinates using CAOP boundaries. Use HTTP Basic over HTTPS with your email and GUID token. " +
+                    $"Each instance allows {limits.Value.RequestsPerClientPerMinute} requests per client and {limits.Value.RequestsPerIpPerMinute} per IP per minute."
             });
 
             options.DocInclusionPredicate((_, apiDesc) =>
