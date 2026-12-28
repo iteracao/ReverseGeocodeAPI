@@ -154,6 +154,34 @@ public sealed class CaopDatasetServiceTests : IDisposable
         AssertUnavailable(Service(file: "freguesias.tsv.gz"));
     }
 
+    [Theory]
+    [InlineData(false, "060334")]
+    [InlineData(true, "0603FA")]
+    public void SharedEdge_UsesSourceOrderOnlyOnTheBoundary(bool reverse, string expected)
+    {
+        WriteDataset(reverse ? Header + "\n" + Second + "\n" + First : TwoRows);
+        var service = Service();
+
+        Assert.Equal("060334", service.ReverseGeocode(40.999999, -8.5)?.Dicofre);
+        Assert.Equal(expected, service.ReverseGeocode(41, -8.5)?.Dicofre);
+        Assert.Equal("0603FA", service.ReverseGeocode(41.000001, -8.5)?.Dicofre);
+    }
+
+    [Fact]
+    public void InvalidReplacement_DoesNotChangeAlreadyLoadedIndexes()
+    {
+        WriteDataset(TwoRows);
+        var original = Service();
+        original.GetActiveDatasetInfo();
+
+        WriteDataset(Header + "\n" + First);
+        AssertUnavailable(Service());
+
+        Assert.Equal(2, original.ListParishes().Count);
+        Assert.Equal("0603FA", original.ReverseGeocode(41.5, -8.5)?.Dicofre);
+        Assert.Equal("0603FA", original.GetParishGeometry("0603FA")?.Id);
+    }
+
     [Fact]
     public void FailedLoad_NeverServesPartialResults_AndCanRecover()
     {

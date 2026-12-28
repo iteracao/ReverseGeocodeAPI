@@ -5,7 +5,6 @@ internal static class ApiTokenFormat
     internal const string Symbols = "-_.~!@#$%&*+=?";
     internal const string Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" + Symbols;
     internal const int MinimumLength = 32;
-    internal const int GeneratedLength = 64;
 
     internal static string? Normalize(string? value)
     {

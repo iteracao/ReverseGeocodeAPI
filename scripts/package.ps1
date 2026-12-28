@@ -5,10 +5,12 @@ $work = [IO.Directory]::CreateTempSubdirectory('local-package-')
 try {
     $project = 'ReverseGeocodeApi.csproj'
     $version = ([xml](Get-Content $project -Raw)).Project.PropertyGroup.Version
-    $name = "ReverseGeocodeAPI-Local-$version-win-x64.zip"
+    $appName = "ReverseGeocodeAPI-Local-$version"
+    $name = "$appName-win-x64-Manual.zip"
     $stage = $work.CreateSubdirectory('publish').FullName
     $zip = Join-Path $work.FullName $name
-    $check = Join-Path $work.FullName 'extracted'
+    $extracted = Join-Path $work.FullName 'extracted'
+    $check = Join-Path $extracted $appName
 
     function Confirm-EmptyCredentials([string]$path) {
         $auth = (Get-Content -LiteralPath $path -Raw | ConvertFrom-Json -AsHashtable).Authentication
@@ -31,9 +33,16 @@ try {
     foreach ($file in 'README.md','DEPLOYMENT.md','RELEASE_NOTES.md','license','THIRD_PARTY_NOTICES.md') {
         Copy-Item -LiteralPath $file -Destination (Join-Path $stage $file)
     }
+    $meta = Get-Content -LiteralPath $required[1] -Raw | ConvertFrom-Json
+    $guide = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'INSTALL.txt') -Raw
+    $guide = $guide.Replace('@NAME@', $appName).Replace('@VERSION@', $version).Replace('@EDITION@', $caop.ActiveDataset).Replace('@COUNT@', [string]$meta.counts.rowsWritten)
+    $guidePath = Join-Path $work.FullName 'INSTALL.txt'
+    $guide | Set-Content -LiteralPath $guidePath -Encoding utf8NoBOM
+
     $included = [Collections.Generic.List[string]]::new()
     $archive = [IO.Compression.ZipFile]::Open($zip, 'Create')
     try {
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive,$guidePath,'INSTALL.txt')
         foreach ($file in Get-ChildItem -LiteralPath $stage -Force -File -Recurse) {
             $key = [IO.Path]::GetRelativePath($stage,$file.FullName).Replace('\','/')
             if ($key.StartsWith('Data/', [StringComparison]::OrdinalIgnoreCase) -and $key -cnotin $required) { continue }
@@ -43,11 +52,14 @@ try {
             }
             $level = if ($key.EndsWith('.gz')) { 'NoCompression' } else { 'Optimal' }
             [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-                $archive,$file.FullName,$key,[IO.Compression.CompressionLevel]$level)
+                $archive,$file.FullName,"$appName/$key",[IO.Compression.CompressionLevel]$level)
         }
     } finally { $archive.Dispose() }
 
-    [IO.Compression.ZipFile]::ExtractToDirectory($zip,$check)
+    [IO.Compression.ZipFile]::ExtractToDirectory($zip,$extracted)
+    if ((Get-FileHash -LiteralPath $guidePath).Hash -ne (Get-FileHash -LiteralPath (Join-Path $extracted 'INSTALL.txt')).Hash) {
+        throw 'Installation guide integrity check failed.'
+    }
     Confirm-EmptyCredentials (Join-Path $check 'appsettings.json')
     foreach ($key in $included) {
         $copy = Join-Path $check $key
@@ -75,14 +87,15 @@ try {
     dotnet run --file ./scripts/ValidateCaop.cs -c Release --no-launch-profile -- $check
     if ($LASTEXITCODE) { throw 'CAOP validation failed.' }
 
+    dotnet run --file ./scripts/VerifyPackage.cs -c Release --no-launch-profile -- $zip
+    if ($LASTEXITCODE) { throw 'Published API verification failed.' }
+
     $out = [IO.Directory]::CreateDirectory((Join-Path $PWD 'artifacts/local')).FullName
     Copy-Item -LiteralPath $zip -Destination $out -Force
     $hash = (Get-FileHash (Join-Path $out $name)).Hash.ToLowerInvariant()
     if ($hash -ne (Get-FileHash $zip).Hash) { throw 'Artifact checksum mismatch.' }
     "$hash  $name" | Set-Content (Join-Path $out "$name.sha256") -Encoding utf8NoBOM
     Write-Host "$name ($((Get-Item $zip).Length) bytes) SHA256 $hash"
-    & (Join-Path $PSScriptRoot 'build-manual.ps1') -Zip (Join-Path $out $name) -Sha256 $hash
-    & (Join-Path $PSScriptRoot 'build-setup.ps1') -Zip (Join-Path $out $name) -Sha256 $hash
 } finally {
     Pop-Location
     if ($work.Parent.FullName -eq [IO.Path]::GetTempPath().TrimEnd([IO.Path]::DirectorySeparatorChar) -and

@@ -3,7 +3,7 @@
 Resolve GPS coordinates to a parish (*freguesia*), municipality (*concelho*),
 district (*distrito*) and INE/DICOFRE code.
 
-Each release ships with a specific CAOP edition. Local 1.0.2 includes CAOP 2025,
+Each release ships with a specific CAOP edition. Local 1.0.3 includes CAOP 2025,
 covering 3,049 parishes in mainland Portugal. Madeira and the Azores are outside
 its coverage. Each new CAOP edition requires a separate installation.
 
@@ -13,16 +13,10 @@ This .NET 10 edition is based on Cloud `v1.0.9`. It runs locally with one techni
 
 On Windows x64 with IIS and the .NET 10 Hosting Bundle, extract the verified
 `*-Manual.zip` from the release and follow `INSTALL.txt`. It includes a
-ready-to-copy folder named for the release, such as `ReverseGeocodeAPI-Local-1.0.2`.
-For guided setup, the optional `*-Setup.exe` includes the same application
-and data. See [local deployment](DEPLOYMENT.md#quick-install-on-this-pc).
-
-Use the scheme and port of the binding your client selects. For example, a site
-with HTTP on 8080 and HTTPS on 8443 accepts `http://localhost:8080/health` and
-`https://localhost:8443/health`. The Local API does not redirect between them.
-IIS and upstream proxies can still enforce their own policies. Basic credentials
-are unencrypted over HTTP. Use HTTP only for isolated local tests with disposable
-credentials and use HTTPS for network access.
+ready-to-copy folder named for the release, such as `ReverseGeocodeAPI-Local-1.0.3`.
+Use HTTP on loopback with disposable credentials for the initial check.
+Before network access, the customer's infrastructure team provides the
+certificate and configures HTTPS. See [local deployment](DEPLOYMENT.md#quick-install-on-this-pc).
 
 ## Quick start on Windows
 

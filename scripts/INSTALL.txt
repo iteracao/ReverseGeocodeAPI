@@ -43,28 +43,11 @@ build tools or database are needed. Perform the steps as an administrator.
    Production is the default environment. Verify that DOTNET_ENVIRONMENT
    and ASPNETCORE_ENVIRONMENT have no Development override for this site.
 
-4. Choose the IIS bindings
+4. Choose a free port for the local check
 
-   Select HTTPS (recommended), HTTP, or both. Each protocol uses its own
-   port. The client must use the matching scheme and port. Local @VERSION@
-   does not redirect HTTP to HTTPS. For HTTP alone, skip to step 5.
-   HTTP exposes Basic credentials in plain text. Use only disposable
-   credentials and loopback addresses for HTTP tests. Use HTTPS for normal use.
-
-   In IIS Manager > server > Server Certificates, look for a valid, trusted
-   localhost server certificate with a private key. Use it if available.
-   If a certificate is needed, run the following in elevated Windows
-   PowerShell as the account that will test the site. This creates a 30-day
-   certificate for local testing and trusts its public part for this user.
-
-   $cert = New-SelfSignedCertificate -DnsName localhost -CertStoreLocation Cert:\LocalMachine\My -FriendlyName '@NAME@ localhost (temporary)' -NotAfter (Get-Date).AddDays(30)
-   $file = Join-Path $env:TEMP "$($cert.Thumbprint).cer"
-   Export-Certificate -Cert $cert -FilePath $file | Out-Null
-   Import-Certificate -FilePath $file -CertStoreLocation Cert:\CurrentUser\Root
-   $cert.Thumbprint
-
-   Only approve trust for the certificate you created. Record the thumbprint.
-   Reopen IIS Manager to refresh the list of certificates.
+   Use HTTP on loopback only, for example port 8080. No certificate is
+   needed. Basic credentials are unencrypted over HTTP. Use a disposable
+   token for the local check. Do not expose this port to the network.
 
 5. Create the application pool
 
@@ -81,16 +64,11 @@ build tools or database are needed. Perform the steps as an administrator.
    Site name           @NAME@
    Application pool    @NAME@
    Physical path       C:\@NAME@
-   HTTPS example       https, 127.0.0.1, port 8443, localhost certificate
-   HTTP example        http, 127.0.0.1, port 8080, no certificate
-   Host name           empty, Require SNI unchecked
+   Binding             http, 127.0.0.1, port 8080 (or another free port)
+   Host name           empty
 
-   Choose a free port for each protocol. Add the first binding when creating
-   the site. Under Bindings > Add, repeat each chosen binding for [::1] with
-   the same port, using the same certificate for HTTPS. Keep both addresses.
-   For both protocols, use four bindings on the same site. To allow HTTP,
-   leave Require SSL and HTTP Redirect disabled for this site.
-   Do not select All Unassigned. Do not open the firewall.
+   Under Bindings > Add, repeat the HTTP binding for [::1] on the same
+   port. Do not select All Unassigned or open the firewall.
 
    Under Authentication, enable Anonymous Authentication and choose Edit >
    Application pool identity. Disable IIS Basic and Windows Authentication
@@ -98,9 +76,7 @@ build tools or database are needed. Perform the steps as an administrator.
 
 7. Check the service
 
-   Open https://localhost:8443/health or http://localhost:8080/health using
-   the chosen protocol and port. Expect HTTP 200 on each configured binding.
-   If the browser warns about the certificate, fix trust before signing in.
+   Open http://localhost:8080/health using the chosen port. Expect HTTP 200.
    The first response can say "starting" with zero records.
 
    Replace /health with /api/v1/datasets in the browser. At the Basic
@@ -109,11 +85,11 @@ build tools or database are needed. Perform the steps as an administrator.
    The site root and Swagger return 404 in Production. See README.md for
    examples and DEPLOYMENT.md for further checks. Logs are under Logs.
 
-8. After testing
+8. Prepare network access with the customer's infrastructure team
 
-   Stop the site and pool when no longer needed. Temporary certificates
-   expire after 30 days. Expiration does not remove them from Windows.
-   If you created one in step 4, first check that no other site uses it.
-   Remove only that thumbprint from Current User > Trusted Root Certification
-   Authorities (certmgr.msc) and Local Computer > Personal (certlm.msc).
-   Keep any pre-existing certificate. Never redistribute installed settings.
+   The infrastructure team supplies and installs the server certificate,
+   configures HTTPS for the service hostname in IIS or a trusted reverse
+   proxy, and restricts network access. Verify certificate trust and the
+   hostname before signing in. Remove unused HTTP bindings. Replace the
+   test token, recycle the pool and repeat step 7 using the HTTPS URL.
+   Never redistribute installed settings.

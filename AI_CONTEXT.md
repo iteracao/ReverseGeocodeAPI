@@ -44,14 +44,16 @@ Both target `net10.0`. Maintain the existing controllers, Problem Details, stand
 
 ## Authentication and request flow
 
-Local 1.0.2 leaves protocol selection to the host bindings and client URL.
+Local 1.0.3 leaves protocol selection to the host bindings and client URL.
 Keep API and health routes free of automatic scheme redirects and app-level
 HSTS. Use loopback bindings and disposable credentials for HTTP tests.
 
-The Basic middleware captures the technical credentials from `Authentication` at startup. Preserve non-empty GUID normalization and compare other keys exactly. The API and setup share the alphabet and lengths in `Security/ApiTokenFormat.cs`. Setup generates 64 random characters without a prefix. Missing or invalid settings cause HTTP 424 for API requests. Use HTTP 401 for invalid caller credentials once configured. Keep `/health` public.
+The Basic middleware captures the technical credentials from `Authentication` at startup. Preserve non-empty GUID normalization and compare other keys exactly. The manual guide uses the alphabet in `Security/ApiTokenFormat.cs` to generate a 64-character key without a prefix. Missing or invalid settings cause HTTP 424 for API requests. Use HTTP 401 for invalid caller credentials once configured. Keep `/health` public.
 API requests go through the IP limit, Basic validation, then the client
    limit. These in-memory limits are per process. Keep raw tokens out of
    request claims, limiter keys and logs.
+
+Distribute only the manual Windows x64 ZIP and its SHA-256 file. Keep HTTP checks on loopback. The customer's infrastructure team supplies certificates and configures HTTPS.
 
 ## Maintenance checks
 

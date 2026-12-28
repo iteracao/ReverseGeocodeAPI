@@ -7,24 +7,21 @@ in a separate IIS site with its own application pool and physical directory.
 
 For a **new local IIS site**, enable IIS on Windows x64, then install the
 [.NET 10 Hosting Bundle](https://dotnet.microsoft.com/en-us/download/dotnet/10.0).
-Restart Windows if required. Choose **one** deployment method and check the
-download's SHA-256 against a trusted release checksum. No SDK is required.
+Restart Windows if required. Verify the SHA-256 of the `*-Manual.zip` against
+the release checksum. No SDK is required.
 
-### Manual deployment
-
-1. Extract `*-Manual.zip` to a working directory. Open `INSTALL.txt`, which
-   includes the certificate commands, IIS settings and verification steps.
-2. Copy the versioned folder to `C:\`. For Local 1.0.2 the path is
-   `C:\ReverseGeocodeAPI-Local-1.0.2`. Keep each version in its own folder.
+1. Extract the ZIP and open `INSTALL.txt` for the IIS steps.
+2. Copy the versioned folder to `C:\`. For Local 1.0.3 the path is
+   `C:\ReverseGeocodeAPI-Local-1.0.3`. Keep each version in its own folder.
 3. Restrict permissions before entering the technical email and a fresh API token
    in the installed `appsettings.json`. Use the permissions below.
-4. Create an IIS pool and site both named `ReverseGeocodeAPI-Local-1.0.2`.
+4. Create an IIS pool and site both named `ReverseGeocodeAPI-Local-1.0.3`.
    Set the pool identity to NetworkService. Set anonymous authentication
-   to use the application pool identity. Choose the site bindings below.
+   to use the application pool identity. Use the site bindings below.
 5. Test `/health`, sign in to `/api/v1/datasets` and refresh `/health`.
    The initial `starting` status should change to `ok` with 3,049 records for CAOP 2025.
 
-### Shared settings for manual and guided setup
+### Permissions and bindings
 
 The folder, site and pool follow the application release version. All three use
 `ReverseGeocodeAPI-Local-<version>`. Give Administrators and SYSTEM Full control.
@@ -32,51 +29,16 @@ Grant Network Service Read and execute on the application and Modify on `Logs`
 only. Remove broad inherited grants from the new folder. Other services running
 as Network Service can also read the credentials. Use a trusted local machine.
 
-Choose HTTPS, HTTP or both on one site. For each enabled protocol, bind both
-`127.0.0.1` and `[::1]` to the same port. Use different ports for different
-protocols. Clients must use the scheme and port from the binding they select.
-Local 1.0.2 does not redirect between protocols or emit HSTS. IIS, proxies and
-browser policies can still require HTTPS. If testing HTTP, keep Require SSL
-and HTTP Redirect off for this isolated test site.
+For a local check, bind HTTP to `127.0.0.1` and `[::1]` on a free port such
+as 8080. Open `http://localhost:8080/health`. Keep HTTP on loopback only
+and use disposable credentials. No certificate is needed for this check.
 
-| Protocol | Example URL | Certificate |
-|---|---|---|
-| HTTPS (recommended) | `https://localhost:8443/health` | Required |
-| HTTP (local tests) | `http://localhost:8080/health` | None |
-
-Use HTTPS-only bindings for real credentials. HTTP sends Basic credentials
-unencrypted even if a redirect follows. Only test it on loopback with a
-disposable identity. For HTTPS use a trusted `localhost` certificate
-with a private key in Local Machine > Personal. If necessary, create a 30-day
-local test certificate and trust its public part for the current Windows user.
-After testing, remove only that temporary certificate from both stores once no
-site uses it. Expiration does not remove the entries. No firewall opening is needed.
-
-### Optional guided setup
-
-1. Double-click `*-Setup.exe` and approve elevation. Setup verifies the embedded
-   ZIP, release version, empty credentials and CAOP export. It checks IIS, the
-   hosting module, runtime and destination.
-2. Choose HTTPS (default), HTTP or BOTH. Confirm each suggested free port and
-   the technical email (default `api@localhost.local`). Enter `y` to proceed.
-   HTTP-only setup skips certificates. For HTTPS, if no suitable trusted RSA
-   certificate exists, setup creates the temporary certificate described above.
-3. Setup creates the protected directory, checks the API binary version, writes
-   a new random API token, sets Production and creates the pool, site and selected bindings.
-4. Setup checks both loopback addresses, the Basic challenge, credentials,
-   active dataset and record count. It checks Cantanhede for CAOP 2025.
-   Open the displayed health URL. Read the credentials from `Authentication`
-   in the installed `appsettings.json` as an administrator. Keep the token private.
-
-To check the package and local prerequisites without installing, run
-`.\ReverseGeocodeAPI-Local-1.0.2-win-x64-Setup.exe --preview` in a terminal.
-Use `--preview --http` or `--preview --both` for the other modes. Setup
-suggests free ports starting at 8443 for HTTPS and 8080 for HTTP. Preview may
-need administrator access to read IIS.
-Setup stops for an existing site, pool, folder or busy port. It never upgrades
-an existing installation. On failure it attempts to roll back new resources
-and reports cleanup errors. Keep the ZIP for manual deployment, upgrades or
-access from other machines. The following manual steps are optional after setup.
+Before network access, the customer's infrastructure team supplies and
+installs the certificate, configures the HTTPS binding for the service
+hostname in IIS or a trusted reverse proxy, and restricts network access.
+Verify the certificate with a client before sending credentials. Remove
+unused HTTP bindings and replace test credentials. The API does not
+redirect HTTP to HTTPS.
 
 ## 1. Prepare the host
 
@@ -95,8 +57,8 @@ access from other machines. The following manual steps are optional after setup.
 
 Extract to a clean application directory. In the installed `appsettings.json`, fill in `Authentication:Email` and `Authentication:Token`. Use a valid technical email and a unique API token. The distributed settings are empty. Keep source-controlled settings empty and restrict access to installed secrets. The process needs read access to application files and the CAOP data.
 
-Guided setup generates a 64-character random key without a prefix. For a
-manual installation, run this in a private PowerShell 7.4+ session and copy
+To generate a 64-character random key without a prefix, run the following
+in a private PowerShell 7.4+ session and copy
 the result into `Authentication:Token`.
 
 ```powershell
@@ -156,7 +118,17 @@ pwsh -NoProfile -File ./scripts/package.ps1
 
 Set `Caop:ActiveDataset` in the base `appsettings.json` before packaging.
 The ZIP contains only `TsvFile` and `MetadataFile` from the selected folder under
-`Data`. The package script runs the API loader on the extracted files.
+`Data`. The package script validates the extracted files and runs the packaged DLL
+with the .NET runtime on HTTP loopback using disposable credentials. It
+checks public health, missing configuration, the Basic challenge, all four
+API routes, rate limiting and sensitive data in console output and log files.
+It leaves IIS and certificate stores untouched.
+
+To repeat the check on a trusted manual ZIP, run
+
+```powershell
+dotnet run --file ./scripts/VerifyPackage.cs -c Release --no-launch-profile -- artifacts/local/ReverseGeocodeAPI-Local-1.0.3-win-x64-Manual.zip
+```
 
 Use the supplied metadata format. Match `inputFile` to `Continente_<edition>.gpkg`
 and `output.tsvGz` (or `output.tsv`) to the configured export. Set `output.sha256`
@@ -166,14 +138,11 @@ The export must use EPSG 4326 and a UTC creation time. Both `featuresSeen` and
 `rowsWritten` must equal the number of parishes, with no skipped geometries.
 CAOP 2025 is also checked against the approved hashes and 3,049 records.
 
-Packaging uses PowerShell 7.4 or newer on Windows. The script produces a framework-dependent Windows x64 release ZIP, a manual ZIP with versioned folder and guide, and a single-file setup executable, each with a SHA-256 file under `artifacts/local`. It validates empty credentials, the IIS handler, the version and the supplied CAOP export. The ZIP excludes `wwwroot` and installation-specific files. CI builds and verifies all three packages, then uploads them on Local branch pushes and manual runs. There is no deployment step.
-
-To wrap an existing trusted ZIP without republishing the API, use
-`pwsh -File ./scripts/build-manual.ps1 -Zip <release.zip> -Sha256 <trusted-hash>`
-for manual installation or replace `build-manual.ps1` with `build-setup.ps1`
-for the executable.
-The build runs the executable with `--verify-package` to validate the embedded
-ZIP, data and disposable configuration without modifying IIS or certificates.
+Packaging uses PowerShell 7.4 or newer on Windows. The script writes the
+manual Windows x64 ZIP and its SHA-256 file under `artifacts/local`.
+The ZIP contains `INSTALL.txt` and the versioned application folder with
+empty credentials. CI verifies and uploads these two files on Local branch
+pushes and manual runs. Deployment is manual.
 
 ### IIS and Kestrel
 

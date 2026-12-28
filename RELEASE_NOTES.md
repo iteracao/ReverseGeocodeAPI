@@ -1,4 +1,18 @@
-# ReverseGeocodeAPI Local 1.0.2
+# ReverseGeocodeAPI Local 1.0.3
+
+- Download `ReverseGeocodeAPI-Local-1.0.3-win-x64-Manual.zip` and verify its
+  SHA-256 against the matching checksum file. Extract it and follow
+  `INSTALL.txt`. The ZIP includes the versioned application folder, CAOP 2025
+  for 3,049 mainland parishes and the IIS configuration for Windows x64.
+- Installation is manual. Install IIS and the .NET 10 Hosting Bundle.
+  Check the service locally over HTTP on loopback with disposable credentials.
+  The customer's infrastructure team provides the certificate and configures
+  HTTPS before network access. No automatic installer is included.
+- The API retains the token formats and configurable request limits from
+  Local 1.0.2. Additional checks cover shared boundaries, loaded indexes and
+  the packaged API, including credential and coordinate leakage in logs.
+
+## ReverseGeocodeAPI Local 1.0.2
 
 - Local setup generates a 64-character random API token without a prefix.
   Existing non-empty GUIDs remain valid. For custom keys, use at least 32
